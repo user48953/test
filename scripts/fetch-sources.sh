@@ -1,5 +1,5 @@
 #!/bin/sh
-# Downloads the five research sources into sources/raw/ (or the folder given as
+# Downloads the research and tank sources into sources/raw/ (or the folder given as
 # the first argument). Run `npm run build-data` afterwards to rebuild
 # src/research-data.js from them.
 set -eu
@@ -35,6 +35,16 @@ for t in elite_troops rapid_growth; do
 done
 calc=$(grep -o '/_astro/ResearchCategoryCalculator\.[A-Za-z0-9_-]*\.js' "$OUT/wildhoggs-elite_troops.html" | head -n 1)
 get wildhoggs-calculator.js "https://wild-hoggs.com$calc"
+
+# wild-hoggs.com: the tank (Mod Vehicle). The page names the calculator's script,
+# which imports the modification list and the upgrade, rating and node tables.
+get wildhoggs-tank.html "https://wild-hoggs.com/tools/tank/"
+tank=$(grep -o '/_astro/ModFahrzeug\.[A-Za-z0-9_-]*\.js' "$OUT/wildhoggs-tank.html" | head -n 1)
+get wildhoggs-tank-calculator.js "https://wild-hoggs.com$tank"
+mods=$(grep -o 'tank-modifications\.[A-Za-z0-9_-]*\.js' "$OUT/wildhoggs-tank-calculator.js" | head -n 1)
+get wildhoggs-tank-mods.js "https://wild-hoggs.com/_astro/$mods"
+tables=$(grep -o '\./module\.[A-Za-z0-9_-]*\.js' "$OUT/wildhoggs-tank-calculator.js" | head -n 1)
+get wildhoggs-tank-tables.js "https://wild-hoggs.com/_astro/${tables#./}"
 
 # gamides.com: one page per badge tree.
 for t in hero_training military_strategies alliance_recognition siege_to_seize peace_shield \

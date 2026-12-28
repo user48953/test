@@ -23,10 +23,33 @@ their real names, links, level counts, costs, bonuses and power.
 - **Real time**: a timed game. Tap **+** to start research, pay its resources,
   then skip time ahead and spend speedups (details below).
 
+**Tank** (its own tab): plan the Mod Vehicle.
+
+- **Vehicle level** (0–350) is bought with Modification Blueprints. Pick a target
+  level to see the upgrades and blueprints it takes, level by level, or enter the
+  blueprints you have to see the level they reach. Each upgrade gives EXP; spare
+  EXP carries into the next level.
+- **Blueprint discounts**: your Modification Rating (earned from modifications and
+  blueprint nodes, or picked by hand) takes 10–50% off each upgrade and adds up to
+  +170% EXP; Mia's Expert Modifier skill adds 5–30% EXP by skill level and stars;
+  the Advanced Mod License lets upgrades crit (about 1.5× EXP on average, so totals
+  with it are marked ≈ as estimates).
+- **Modifications**: 49 of them from vehicle Lv 0 to 240, 70,700 Golden Wrenches in
+  all. Each needs the vehicle at its level, the one before it finished and its 5
+  blueprint nodes (Weapon, Bumper, Tire and Trunk Modifications, paid in
+  blueprints). Enter the wrenches you have to see how far they go and what stops
+  them. **Mark all before as done** fills in your progress quickly.
+- **How it changes**: the vehicle takes a new form when its milestone modification
+  is finished: Conqueror, then Cheetah Armored Vehicle (Lv 45), Hercules (Lv 95),
+  Destroyer (Lv 145) and Destroyer-EX (Lv 195), each with its own weapon. The
+  drawings are simple sketches of each form, not the game's art.
+- **Bonuses**: vehicle power, All Heroes' ATK and DEF, and every troop bonus your
+  level, modifications and nodes give.
+
 **Game accounts**: keep a separate setup for each of your Last Z accounts (a main
 and farm accounts, say). Pick one from **Game account** at the top of the page, or
 use **Manage accounts** to create, rename, open or delete one (up to 20). Each
-account has its own settings, free plan and real-time game; a new one starts from
+account has its own settings, free plan, real-time game and tank; a new one starts from
 zero with default settings. Switching saves the account you're leaving first.
 
 **Account passwords**: in **Manage accounts** you can give the open account a
@@ -112,6 +135,7 @@ limits, time skips, speedups, saving) behaves correctly.
 | [lastz.gg](https://lastz.gg/basics/technologies) | Shooter, Assaulter and Rider Training (exact costs, bonuses and power per level); a level-by-level check of Unit Special Training |
 | [gamides.com](https://gamides.com/research/) | Tree descriptions, and badge totals to cross-check ztools.co.uk |
 | [wild-hoggs.com](https://wild-hoggs.com/tools/research/) | Elite Troops and Rapid Growth, which the other sites don't list: research, links and the level each link needs, Laboratory levels, Electricity and Zents costs, bonuses, power and the game's research timers |
+| [wild-hoggs.com tank](https://wild-hoggs.com/tools/tank/) | The tank: upgrade EXP and blueprints per level, ratings and their discounts, Mia's skill, the license's average crit, the 49 modifications with their wrenches, power, hero and troop bonuses, the blueprint nodes, and the levels where the vehicle changes form. The 70,700-wrench total matches [ztools.co.uk](https://ztools.co.uk/tools/tank-modifications/) and [lastz.gg](https://lastz.gg/calculators/tank-modifications) |
 
 Where the sources disagree, the one with level-by-level numbers wins, and the tree
 card says what the other one claims. Each tree card lists its sources and any
@@ -144,8 +168,8 @@ treated as met.
 ### Rebuild the data
 
 ```sh
-npm run fetch-sources   # downloads the five sources into sources/raw/
-npm run build-data      # parses them into src/research-data.js and copies the tree art
+npm run fetch-sources   # downloads the sources into sources/raw/
+npm run build-data      # parses them into src/research-data.js and src/tank-data.js, and copies the tree art
 ```
 
 The build parses the pages and the sites' JavaScript data as plain data (nothing
@@ -182,8 +206,14 @@ before writing. `npm test` then checks the result.
 | `src/data.js` | Timer estimate and default settings |
 | `src/sim.js` | Engine: the `Lab` game state and the `simulate()` auto plan (no DOM) |
 | `src/vault.js` | Account password encryption (Web Crypto) |
-| `src/app.js` | UI: settings, free planning, real-time play, auto plan, chart, tree map, research details |
-| `scripts/fetch-sources.sh` | Downloads the five sources into `sources/raw/` |
+| `src/tank-data.js` | The tank, generated from wild-hoggs.com (don't edit by hand) |
+| `src/tank.js` | Tank engine: blueprint costs with discounts, modification order, forms, totals (no DOM) |
+| `src/tank-ui.js` | The Tank tab |
+| `src/dom.js` | DOM and number helpers shared by the UI modules |
+| `src/app.js` | UI: settings, free planning, real-time play, auto plan, chart, tree map, research details, tabs, accounts and saving |
+| `scripts/fetch-sources.sh` | Downloads the sources into `sources/raw/` |
 | `scripts/build-research-data.mjs` | Builds `src/research-data.js` from them |
+| `scripts/build-tank-data.mjs` | Builds `src/tank-data.js` from them |
 | `tests/sim.test.js` | Data and simulator tests (`node --test`) |
+| `tests/tank.test.js` | Tank data and engine tests |
 | `tests/vault.test.js` | Encryption tests |

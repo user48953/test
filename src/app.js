@@ -4,6 +4,9 @@ import {
   bonusTotals, researchBonus, treeProgress, treeRequirementText, meetsPct, researchDuration, formatDuration,
 } from "./sim.js";
 import { makeLock, openLock, seal, unseal, isSealed, isLock } from "./vault.js";
+import { $, el, fmt, compact } from "./dom.js";
+import { loadTank } from "./tank.js";
+import { renderTank } from "./tank-ui.js";
 
 // v2: the trees were rebuilt from the four sources, so saves from the old
 // made-up trees no longer apply.
@@ -12,6 +15,7 @@ const PLAY_KEY = "lastz-research-sim:play:v2";
 const TAB_KEY = "lastz-research-sim:tab:v2";
 const PLAN_KEY = "lastz-research-sim:plan:v2";
 const RULES_KEY = "lastz-research-sim:rules";
+const TANK_KEY = "lastz-research-sim:tank:v1";
 const catalog = buildCatalog(TREES);
 const treeById = new Map(TREES.map((t) => [t.id, t]));
 const totalLevels = catalog.nodes.reduce((sum, n) => sum + n.maxLevel, 0);
@@ -39,33 +43,7 @@ const RES_ICONS = {
 
 // ---------- helpers ----------
 
-const $ = (sel) => document.querySelector(sel);
-const fmt = new Intl.NumberFormat("en-US");
 const fmtPct = (x) => `${Math.round(x * 100)}%`;
-
-function compact(n) {
-  const abs = Math.abs(n);
-  if (abs >= 1e9) return `${(n / 1e9).toFixed(1)}B`;
-  if (abs >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
-  if (abs >= 1e4) return `${Math.round(n / 1e3)}k`;
-  if (abs >= 1e3) return `${(n / 1e3).toFixed(1)}k`;
-  return fmt.format(Math.round(n));
-}
-
-function el(tag, props = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (k === "class") node.className = v;
-    else if (k === "html") node.innerHTML = v; // static, trusted markup only (icons)
-    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
-    else if (v !== undefined && v !== null && v !== false) node.setAttribute(k, v);
-  }
-  for (const c of children.flat()) {
-    if (c === null || c === undefined || c === false) continue;
-    node.append(c instanceof Node ? c : document.createTextNode(String(c)));
-  }
-  return node;
-}
 
 function icon(name) {
   return el("span", { class: "ico", html: ICONS[name] });
@@ -170,13 +148,13 @@ function writeStorage(key, value) {
 
 // ---------- game accounts ----------
 // A player can keep several Last Z accounts (a main and farm accounts, say),
-// each with its own settings, free plan and real-time game. The list and each
+// each with its own settings, free plan, real-time game and tank. The list and each
 // account's data live in this browser and, inside the claude.ai viewer, in
 // the player's own records too.
 
 const ACCOUNTS_KEY = "lastz-research-sim:accounts:v1";
 const MAX_ACCOUNTS = 20;
-const ACCOUNT_DATA = ["settings", "plan", "game"];
+const ACCOUNT_DATA = ["settings", "plan", "game", "tank"];
 
 function loadAccounts(saved = readStorage(ACCOUNTS_KEY)) {
   const list = (Array.isArray(saved?.list) ? saved.list : [])
@@ -238,6 +216,7 @@ function loadConfig(saved = readPlain(localKey(STORAGE_KEY))) {
 }
 
 let config = loadConfig();
+let tank = loadTank(readPlain(localKey(TANK_KEY)));
 
 // ---------- saving ----------
 // Everything saves in this browser at once. Inside the claude.ai viewer, with
@@ -249,6 +228,7 @@ const SAVES = {
   settings: { base: STORAGE_KEY, browser: () => config, account: () => config },
   plan: { base: PLAN_KEY, browser: () => plan, account: () => plan },
   game: { base: PLAY_KEY, browser: () => playLab.toJSON(), account: () => playLab.toCompactJSON() },
+  tank: { base: TANK_KEY, browser: () => tank, account: () => tank },
 };
 
 const cloud = {
@@ -389,6 +369,7 @@ async function readAccountData(id) {
 function applyAccountData(data) {
   config = loadConfig(data.settings ?? null);
   plan = loadPlan(data.plan ?? null);
+  tank = loadTank(data.tank ?? null);
   playLab = (data.game && (Lab.fromCompactJSON(catalog, config, data.game) || Lab.fromJSON(catalog, config, data.game)))
     || new Lab(catalog, config);
   for (const key of ACCOUNT_DATA) save(key);
@@ -396,6 +377,7 @@ function applyAccountData(data) {
   buildSettings();
   run();
   renderPlay();
+  renderTankView();
 }
 
 // Connect to the player's records, load what's there, and upload what this
@@ -779,10 +761,14 @@ function renderPriority() {
 // ---------- tabs ----------
 
 let activeTab = "play";
+const TABS = ["play", "auto", "tank"];
+// Tabs with their own page: the research settings don't apply there.
+const SOLO_TABS = new Set(["tank"]);
 
 function setTab(tab, { focus = false } = {}) {
   activeTab = tab;
-  for (const name of ["play", "auto"]) {
+  $("main.layout").classList.toggle("solo", SOLO_TABS.has(tab));
+  for (const name of TABS) {
     const btn = $(`#tab-${name}`);
     btn.setAttribute("aria-selected", String(name === tab));
     btn.tabIndex = name === tab ? 0 : -1;
@@ -792,14 +778,16 @@ function setTab(tab, { focus = false } = {}) {
   writeStorage(TAB_KEY, tab);
   renderSettingsNote();
   if (tab === "play") renderPlay();
+  else if (tab === "tank") renderTankView();
   else if (result) renderChart();
 }
 
 function wireTabs() {
-  for (const name of ["play", "auto"]) $(`#tab-${name}`).addEventListener("click", () => setTab(name));
+  for (const name of TABS) $(`#tab-${name}`).addEventListener("click", () => setTab(name));
   $(".tabs").addEventListener("keydown", (e) => {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-    setTab(activeTab === "auto" ? "play" : "auto", { focus: true });
+    const step = e.key === "ArrowRight" ? 1 : -1;
+    setTab(TABS[(TABS.indexOf(activeTab) + step + TABS.length) % TABS.length], { focus: true });
   });
 }
 
@@ -2229,11 +2217,22 @@ function wireAccounts() {
   });
 }
 
+// ---------- tank ----------
+
+function renderTankView() {
+  if (activeTab !== "tank") return;
+  renderTank($("#tank-root"), tank, (fn) => {
+    fn(tank);
+    save("tank");
+    renderTankView();
+  });
+}
+
 // ---------- boot ----------
 
-const initialTab = location.hash === "#play" || location.hash === "#auto"
+const initialTab = TABS.includes(location.hash.slice(1))
   ? location.hash.slice(1)
-  : readStorage(TAB_KEY) === "auto" ? "auto" : "play";
+  : TABS.includes(readStorage(TAB_KEY)) ? readStorage(TAB_KEY) : "play";
 
 buildSettings();
 wireTabs();

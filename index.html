@@ -189,8 +189,11 @@ button, input, select { font: inherit; color: inherit; }
   gap: 24px;
   padding-block: 24px 48px;
 }
+/* Tabs with their own page (the tank) don't use the research settings. */
+.layout.solo > .settings { display: none; }
 @media (min-width: 960px) {
   .layout { grid-template-columns: 300px minmax(0, 1fr); align-items: start; }
+  .layout.solo { grid-template-columns: minmax(0, 1fr); }
   .settings { order: -1; position: sticky; top: calc(env(safe-area-inset-top, 0px) + 16px); max-height: calc(100vh - 32px); overflow-y: auto; }
 }
 .report { display: grid; gap: 24px; min-width: 0; }
@@ -329,7 +332,7 @@ abbr.est { text-decoration: none; cursor: help; color: var(--muted); margin-righ
 .chip.short { color: var(--warn); background: var(--warn-soft); }
 
 /* Tabs */
-.tabs { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sunken); padding: 4px; gap: 4px; }
+.tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); border: 1px solid var(--line); border-radius: var(--radius); background: var(--sunken); padding: 4px; gap: 4px; }
 .tabs [role="tab"] {
   display: grid;
   gap: 1px;
@@ -346,6 +349,85 @@ abbr.est { text-decoration: none; cursor: help; color: var(--muted); margin-righ
 .tabs [role="tab"][aria-selected="true"] { background: var(--surface); box-shadow: inset 0 -3px 0 var(--accent); }
 .tabs [role="tab"]:hover:not([aria-selected="true"]) b { color: var(--accent); }
 .view { display: grid; gap: 24px; min-width: 0; }
+
+/* Tank */
+.veh { display: inline-grid; place-items: center; color: var(--ink); flex: none; }
+.veh svg { width: 100%; height: auto; overflow: visible; }
+.veh svg > *, .veh svg g > * { fill: currentColor; }
+.veh svg .hub { fill: var(--surface); }
+.veh svg .gun { fill: var(--accent); }
+.veh svg .frame { fill: none; stroke: currentColor; }
+.veh svg .beam { fill: none; stroke: var(--accent); }
+.veh-big { width: min(220px, 40vw); }
+.veh-small { width: 64px; }
+.form-card .veh { width: 100%; max-width: 150px; }
+.tank-top { display: grid; gap: 18px; }
+.tank-hero { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
+.tank-name { margin: 2px 0 4px; font-family: var(--font-display); font-size: var(--step-3); line-height: 1; text-transform: uppercase; }
+.tank-hero p { margin: 0; max-width: 46ch; }
+.tank-level { display: grid; gap: 6px; }
+.tank-kpis .kpi .value { font-size: var(--step-1); overflow-wrap: anywhere; }
+.tank-kpis .meter { display: block; height: 4px; margin: 4px 0; min-width: 0; }
+.tank-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.tank-actions .plan-message { margin: 0; flex: 1 1 240px; }
+.stepper-row { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.step { min-width: 34px; height: 32px; padding: 0 8px; border: 1px solid var(--ink); border-radius: var(--radius); background: transparent; font: 600 var(--step--1)/1 var(--font-data); cursor: pointer; }
+.step:hover:not(:disabled) { background: var(--ink); color: var(--bg); }
+.step:disabled { opacity: 0.35; cursor: not-allowed; }
+.num-input { width: 7ch; height: 32px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); font-family: var(--font-data); text-align: center; }
+.num-input.wide { width: 100%; max-width: 18ch; text-align: left; }
+.warn-note { margin: 0; color: var(--warn); font-size: var(--step--1); }
+.good-note { color: var(--good); font-size: var(--step--1); }
+.tank-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; align-items: start; }
+.tank-box { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); min-width: 0; }
+.tank-box h3 { margin: 0; font-family: var(--font-display); text-transform: uppercase; font-size: var(--step-1); }
+.field { display: grid; gap: 4px; min-width: 0; }
+.field-label { font-weight: 600; font-size: var(--step--1); }
+.field-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.field select, .field-row select { height: 32px; max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 0 6px; }
+.check { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; align-items: center; font-weight: 600; font-size: var(--step--1); }
+.check small { grid-column: 2; font-weight: 400; }
+.tank-sum { margin: 0; font-size: var(--step--1); }
+.tank-result { display: grid; gap: 4px; }
+.tank-result .big { font-size: var(--step-2); }
+.tank-table { margin-top: 16px; }
+.tank-table summary { cursor: pointer; font-weight: 600; }
+.tank-table .table-scroll { max-height: 420px; overflow: auto; margin-top: 8px; }
+.forms { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 10px; }
+.form-card { display: grid; gap: 4px; justify-items: start; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); min-width: 0; }
+.form-card.is-now { border-color: var(--accent); box-shadow: inset 0 -3px 0 var(--accent); }
+.form-card.is-later .veh, .form-card.is-next .veh { opacity: 0.55; }
+.form-name { font-weight: 700; }
+.form-weapon { font-size: var(--step--1); }
+.mod-groups { display: grid; gap: 10px; margin-top: 16px; }
+.mod-group { border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); min-width: 0; }
+.mod-toggle { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; padding: 8px 12px; border: 0; background: transparent; text-align: left; cursor: pointer; }
+.mod-toggle:hover .tree-name { color: var(--accent); }
+.mod-group-title { display: grid; gap: 2px; min-width: 0; }
+.mod-group-title small { font-size: var(--step--1); }
+.mod-group.is-open .tree-chev { transform: rotate(180deg); }
+.mod-list { list-style: none; margin: 0; padding: 0 12px 12px; display: grid; gap: 8px; }
+.mod-row { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); min-width: 0; }
+.mod-row.is-locked { border-style: dashed; }
+.mod-row.is-maxed .meter > i { background: var(--good); }
+.mod-row.is-form { border-left: 3px solid var(--accent); }
+.mod-head { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
+.mod-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-weight: 700; }
+.mod-head .muted { font-size: var(--step--1); }
+.mod-lvl { font-family: var(--font-data); font-weight: 600; white-space: nowrap; }
+.mod-row .meter { display: block; height: 5px; min-width: 0; }
+.mod-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
+.mod-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mod-ctl small { font-size: var(--step--1); }
+.pips { display: inline-flex; gap: 3px; }
+.pips i { width: 10px; height: 10px; border: 1px solid var(--muted); border-radius: 2px; }
+.pips i.on { background: var(--accent); border-color: var(--accent); }
+.mod-row .n-why { margin: 0; color: var(--muted); font-size: var(--step--1); }
+.mod-more summary { cursor: pointer; font-size: var(--step--1); color: var(--muted); }
+.mod-bonus { display: grid; gap: 4px; margin-top: 6px; font-size: var(--step--1); }
+.node-list { margin: 6px 0 0; padding-left: 20px; font-size: var(--step--1); color: var(--muted); }
+.node-list li.on { color: var(--ink); }
+.final-nodes { margin-top: 10px; }
 
 /* Tree map (both modes) */
 .trees { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 14px; align-items: start; }
@@ -634,7 +716,7 @@ footer p { max-width: 75ch; margin: 0; }
     <div>
       <div class="eyebrow">Laboratory planner</div>
       <h1>Last Z <span>Research</span> Simulator</h1>
-      <p class="lede">Plan or simulate how your Laboratory works through every research tree, with the research, costs and bonuses published by four Last Z community sites. Change your income, speedups and research order and see how many days each tree takes.</p>
+      <p class="lede">Plan or simulate how your Laboratory works through every research tree, with the research, costs and bonuses published by Last Z community sites. Change your income, speedups and research order and see how many days each tree takes, and plan your tank's blueprints, wrenches and forms.</p>
     </div>
     <div class="top-side">
       <div class="stamp">Timers estimated · tune in the settings</div>
@@ -660,6 +742,13 @@ footer p { max-width: 75ch; margin: 0; }
       <button type="button" role="tab" id="tab-auto" aria-controls="view-auto" aria-selected="false" tabindex="-1">
         <b>Auto plan</b><small>Let the simulator choose for you</small>
       </button>
+      <button type="button" role="tab" id="tab-tank" aria-controls="view-tank" aria-selected="false" tabindex="-1">
+        <b>Tank</b><small>Blueprints, wrenches and forms</small>
+      </button>
+    </div>
+
+    <div class="view" id="view-tank" role="tabpanel" aria-labelledby="tab-tank" hidden>
+      <div class="view" id="tank-root"></div>
     </div>
 
     <div class="view" id="view-auto" role="tabpanel" aria-labelledby="tab-auto">
