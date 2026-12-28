@@ -51,7 +51,8 @@ get wildhoggs-tank-tables.js "https://wild-hoggs.com/_astro/${tables#./}"
 # hero planner script holds the level, star and weapon stat tables, and the
 # equipment planner page names the script with the equipment tables.
 get wildhoggs-heroes.html "https://wild-hoggs.com/heroes/"
-for h in $(grep -o 'href="/heroes/[a-z_]*/"' "$OUT/wildhoggs-heroes.html" | sed 's|href="/heroes/||; s|/"||' | sort -u); do
+heroes=$(grep -o 'href="/heroes/[a-z_]*/"' "$OUT/wildhoggs-heroes.html" | sed 's|href="/heroes/||; s|/"||' | sort -u)
+for h in $heroes; do
   get "wildhoggs-hero-$h.html" "https://wild-hoggs.com/heroes/$h/"
 done
 detail=$(grep -o '/_astro/HeroDetail\.[A-Za-z0-9_-]*\.js' "$OUT/wildhoggs-hero-mia.html" | head -n 1)
@@ -65,6 +66,23 @@ get wildhoggs-hero-exp.js "https://wild-hoggs.com/_astro/$exptable"
 equip=$(grep -o 'equipment\.[A-Za-z0-9_-]*\.js' "$OUT/wildhoggs-hero-planner.js" | head -n 1)
 get wildhoggs-equipment.js "https://wild-hoggs.com/_astro/$equip"
 get wildhoggs-equipment.html "https://wild-hoggs.com/equipment/"
+
+# wild-hoggs.com also serves the game's art: each form of the tank, each hero's
+# portrait (280 and 160 pixels wide) and each equipment piece's icon (07 is the
+# red look an orange piece takes at MAX forge).
+mkdir -p "$OUT/art/tank" "$OUT/art/heroes" "$OUT/art/equipment"
+for f in 1 2 3 4 5; do
+  get "art/tank/$f.webp" "https://wild-hoggs.com/images/garage/vehicles/$f.webp"
+done
+for h in $heroes; do
+  get "art/heroes/$h.webp" "https://wild-hoggs.com/images/heroes/w280/$h.webp"
+  get "art/heroes/$h-small.webp" "https://wild-hoggs.com/images/heroes/w160/$h.webp"
+done
+for part in arms hat vest shoe; do
+  for q in 02 03 04 05 07; do
+    get "art/equipment/c_equip_item_$part$q.webp" "https://wild-hoggs.com/images/equipment/c_equip_item_$part$q.webp"
+  done
+done
 
 # gamides.com: one page per badge tree.
 for t in hero_training military_strategies alliance_recognition siege_to_seize peace_shield \

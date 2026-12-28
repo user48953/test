@@ -1,6 +1,9 @@
 // Readers for the community sites' saved pages and scripts. Nothing is
 // executed: JS files are parsed as literals and page props are decoded as JSON.
 
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
 export class SourceError extends Error {}
 
 const fail = (msg) => {
@@ -121,4 +124,14 @@ export function pageProps(html, component) {
   };
   const props = JSON.parse(unescape(m[1]));
   return Object.fromEntries(Object.entries(props).map(([k, v]) => [k, dec(v)]));
+}
+
+// Copies a saved image into the app (`dest` is relative to `root`) after checking
+// it is a WebP file, and returns `dest`: the path the page loads it from.
+export function copyWebp(file, root, dest) {
+  const buf = readFileSync(file);
+  if (buf.toString("ascii", 0, 4) !== "RIFF" || buf.toString("ascii", 8, 12) !== "WEBP") fail(`${file} is not a WebP image`);
+  mkdirSync(dirname(join(root, dest)), { recursive: true });
+  writeFileSync(join(root, dest), buf);
+  return dest;
 }

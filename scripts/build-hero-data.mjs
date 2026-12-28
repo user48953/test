@@ -11,16 +11,19 @@
 //   wildhoggs-hero-exp.js        EXP per hero level
 //   wildhoggs-equipment.js       equipment stats per level, enhance, promote, forge
 //   wildhoggs-equipment.html     equipment, slot, quality and material names
+//   art/heroes/, art/equipment/  the game's hero portraits and equipment icons, copied
+//                                to assets/heroes/ and assets/equipment/
 //
-// Only numbers and short names (heroes, skills, items, materials) are kept: no
-// skill descriptions, site text or images. Nothing from the sources is executed.
+// Only numbers, short names (heroes, skills, items, materials) and the game's
+// pictures are kept: no skill descriptions or site text. Nothing from the sources
+// is executed.
 //
 // Usage: node scripts/build-hero-data.mjs [raw-folder]
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { assigned, literalAt, pageProps, refs } from "./source-literals.mjs";
+import { assigned, copyWebp, literalAt, pageProps, refs } from "./source-literals.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const RAW = process.argv[2] || join(ROOT, "sources/raw");
@@ -134,6 +137,8 @@ const heroes = LIST.map((h) => {
     passive: { level: p.passivAb[0], step: p.passivAb[1], power: p.passiv },
     weapon,
     awaken: text.awaken ? { name: text.awaken, season: text.awakenAt?.[0] ?? null, day: text.awakenAt?.[1] ?? null } : null,
+    image: copyWebp(join(RAW, "art/heroes", `${h.id}.webp`), ROOT, `assets/heroes/${h.id}.webp`),
+    thumb: copyWebp(join(RAW, "art/heroes", `${h.id}-small.webp`), ROOT, `assets/heroes/${h.id}-small.webp`),
   };
 });
 if (Object.keys(factions).length !== 3) fail("expected 3 factions");
@@ -150,11 +155,15 @@ const PROMOTE = assigned(equipSrc, eq.befoerderung);
 const FORGE = assigned(equipSrc, eq.mythisch);
 const CRAFT = assigned(equipSrc, eq.herstellen);
 
+// Icons: the game's art per piece; "07" is the red look of a MAX-forged orange piece.
+const icon = (name) => copyWebp(join(RAW, "art/equipment", `${name}.webp`), ROOT, `assets/equipment/${name}.webp`);
 const items = ITEMS.map((it) => ({
   id: it.id,
   slot: it.slot,
   quality: it.q,
   name: equipPage.teile[it.id] || fail(`no name for item ${it.id}`),
+  image: icon(it.icon),
+  ...(it.q === 5 ? { redImage: icon(it.icon.replace(/0\d$/, "07")) } : {}),
 }));
 for (const it of items) if (!STATS[`${it.quality}${it.slot}`]) fail(`no stats for ${it.name}`);
 const stats = Object.fromEntries(Object.entries(STATS).map(([k, v]) => [k, { effects: v.e, values: v.v, power: v.p }]));
@@ -213,7 +222,7 @@ const HERO_DATA = {
 const source = {
   site: "wild-hoggs.com",
   pages: ["https://wild-hoggs.com/heroes/", "https://wild-hoggs.com/equipment/"],
-  note: "Numbers and short names only; descriptions and art are not copied.",
+  note: "Numbers, short names and the game's hero and equipment art; skill descriptions and site text are not copied.",
 };
 
 const json = (v) => JSON.stringify(v);

@@ -42,8 +42,8 @@ their real names, links, level counts, costs, bonuses and power.
   them. **Mark all before as done** fills in your progress quickly.
 - **How it changes**: the vehicle takes a new form when its milestone modification
   is finished: Conqueror, then Cheetah Armored Vehicle (Lv 45), Hercules (Lv 95),
-  Destroyer (Lv 145) and Destroyer-EX (Lv 195), each with its own weapon. The
-  drawings are simple sketches of each form, not the game's art.
+  Destroyer (Lv 145) and Destroyer-EX (Lv 195), each with its own weapon. Each
+  form is shown with the game's vehicle art.
 - **Bonuses**: vehicle power, All Heroes' ATK and DEF, and every troop bonus your
   level, modifications and nodes give.
 
@@ -52,7 +52,8 @@ their real names, links, level counts, costs, bonuses and power.
 - **Roster**: each hero's grade, faction and troop type (Blood Rose leads
   Assaulters, Wings of Dawn Shooters, Guard of Order Riders), role, skills and
   exclusive weapon. Filter by faction or role, or search by hero or skill name.
-  Heroes are shown as initial badges, not the game's portraits.
+  Each hero is shown with the game's portrait, and each gear piece with its icon
+  (an orange piece turns red at MAX forge).
 - **Now and goal**: tick the heroes you have, then set where each one is now and
   where you want it: level (1–175), stars (five stars of five steps; heroes that
   awaken go on to five awakened stars), the three skills (capped by stars: Lv 5 per
@@ -180,9 +181,9 @@ cleaned on load.
 | [lastz.gg](https://lastz.gg/basics/technologies) | Shooter, Assaulter and Rider Training (exact costs, bonuses and power per level); a level-by-level check of Unit Special Training |
 | [gamides.com](https://gamides.com/research/) | Tree descriptions, and badge totals to cross-check ztools.co.uk |
 | [wild-hoggs.com](https://wild-hoggs.com/tools/research/) | Elite Troops and Rapid Growth, which the other sites don't list: research, links and the level each link needs, Laboratory levels, Electricity and Zents costs, bonuses, power and the game's research timers |
-| [wild-hoggs.com heroes](https://wild-hoggs.com/heroes/) and [equipment](https://wild-hoggs.com/equipment/) | The 36 heroes: grade, faction, troop type, role, skill names and unlock levels, exclusive weapon and awakening; ATK, DEF and troop capacity by level and stars, each hero's ATK/DEF factors and weapon stats; hero EXP per level; medal, awakening, skill book and weapon shard costs; the power formula; equipment names, stats per level, enhance, promotion and forge costs. Only numbers and names are used: skill descriptions and the site's text aren't copied |
+| [wild-hoggs.com heroes](https://wild-hoggs.com/heroes/) and [equipment](https://wild-hoggs.com/equipment/) | The 36 heroes: grade, faction, troop type, role, skill names and unlock levels, exclusive weapon and awakening; ATK, DEF and troop capacity by level and stars, each hero's ATK/DEF factors and weapon stats; hero EXP per level; medal, awakening, skill book and weapon shard costs; the power formula; equipment names, stats per level, enhance, promotion and forge costs; the game's hero portraits (`assets/heroes/`) and equipment icons (`assets/equipment/`). Only numbers, names and the game's art are used: skill descriptions and the site's text aren't copied |
 | [lastz.gg formation guide](https://lastz.gg/basics/formation) and [packsify.com formation guide](https://www.packsify.com/blogs/last-z-survival-shooter-formation-squad-guide) | Formation rules of thumb: which faction leads which troops and the counters (lastz.gg); two heroes in front and three behind, and the reported faction bonus (packsify.com). Rewritten in our own words |
-| [wild-hoggs.com tank](https://wild-hoggs.com/tools/tank/) | The tank: upgrade EXP and blueprints per level, ratings and their discounts, Mia's skill, the license's average crit, the 49 modifications with their wrenches, power, hero and troop bonuses, the blueprint nodes, and the levels where the vehicle changes form. The 70,700-wrench total matches [ztools.co.uk](https://ztools.co.uk/tools/tank-modifications/) and [lastz.gg](https://lastz.gg/calculators/tank-modifications) |
+| [wild-hoggs.com tank](https://wild-hoggs.com/tools/tank/) | The tank: upgrade EXP and blueprints per level, ratings and their discounts, Mia's skill, the license's average crit, the 49 modifications with their wrenches, power, hero and troop bonuses, the blueprint nodes, and the levels where the vehicle changes form, and the game's art for each form (`assets/tank/`). The 70,700-wrench total matches [ztools.co.uk](https://ztools.co.uk/tools/tank-modifications/) and [lastz.gg](https://lastz.gg/calculators/tank-modifications) |
 
 Where the sources disagree, the one with level-by-level numbers wins, and the tree
 card says what the other one claims. Each tree card lists its sources and any
@@ -216,7 +217,7 @@ treated as met.
 
 ```sh
 npm run fetch-sources   # downloads the sources into sources/raw/
-npm run build-data      # parses them into src/research-data.js, src/tank-data.js and src/hero-data.js, and copies the tree art
+npm run build-data      # parses them into src/research-data.js, src/tank-data.js and src/hero-data.js, and copies the tree, tank, hero and equipment art
 ```
 
 The build parses the pages and the sites' JavaScript data as plain data (nothing
@@ -250,6 +251,9 @@ before writing. `npm test` then checks the result.
 | `index.html` | Page layout and styles |
 | `src/research-data.js` | The research trees, generated from the five sources (don't edit by hand) |
 | `assets/trees/` | Each tree's in-game Laboratory card art, copied from ztools.co.uk by the build |
+| `assets/tank/` | The game's art for each vehicle form, copied from wild-hoggs.com by the build |
+| `assets/heroes/` | The game's hero portraits (large and small), copied from wild-hoggs.com by the build |
+| `assets/equipment/` | The game's equipment icons, copied from wild-hoggs.com by the build |
 | `src/data.js` | Timer estimate and default settings |
 | `src/sim.js` | Engine: the `Lab` game state and the `simulate()` auto plan (no DOM) |
 | `src/vault.js` | Account password encryption (Web Crypto) |

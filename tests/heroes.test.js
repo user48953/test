@@ -219,3 +219,19 @@ test("saved rosters are cleaned on load", () => {
   assert.ok(t.gear.alloy > 0);
   assert.deepEqual(loadRoster(null), emptyRoster());
 });
+
+test("every hero portrait and equipment icon is a WebP file in assets/", async () => {
+  const { readFileSync } = await import("node:fs");
+  const isWebp = (path) => {
+    const buf = readFileSync(new URL(`../${path}`, import.meta.url));
+    return buf.toString("ascii", 0, 4) === "RIFF" && buf.toString("ascii", 8, 12) === "WEBP";
+  };
+  for (const h of HEROES) {
+    assert.equal(h.image, `assets/heroes/${h.id}.webp`);
+    assert.ok(isWebp(h.image) && isWebp(h.thumb), h.id);
+  }
+  for (const item of EQUIPMENT.items) {
+    assert.ok(isWebp(item.image), item.name);
+    if (item.quality === 5) assert.ok(isWebp(item.redImage), item.name);
+  }
+});

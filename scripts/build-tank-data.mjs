@@ -6,6 +6,7 @@
 //   wildhoggs-tank-mods.js       the 49 modifications: vehicle level, sub-levels, wrenches
 //   wildhoggs-tank-tables.js     upgrade EXP and blueprints per level, ratings, power,
 //                                hero bonuses, blueprint nodes and the vehicle's forms
+//   art/tank/1-5.webp            the game's picture of each form, copied to assets/tank/
 //
 // ztools.co.uk and lastz.gg publish the same 49 modifications; their wrench total
 // (70,700) is checked below. Nothing from the sources is executed: the JS files are
@@ -16,7 +17,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { assigned, pageProps, refs } from "./source-literals.mjs";
+import { assigned, copyWebp, pageProps, refs } from "./source-literals.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const RAW = process.argv[2] || join(ROOT, "sources/raw");
@@ -109,7 +110,13 @@ const data = {
   heroSkill: { hero: "Mia", skill: "Expert Modifier", expByLevel: SKILL_EXP, expByStars: SKILL_STARS },
   licenseExp: LICENSE,
   // The vehicle's look changes when the modification at `mod` reaches `sub`.
-  forms: FORMS.map((f, n) => ({ name: formNames[n], mod: f.knoten ?? null, sub: f.sub ?? 0 })),
+  // Each form's picture: the game's vehicle art as wild-hoggs.com serves it.
+  forms: FORMS.map((f, n) => ({
+    name: formNames[n],
+    mod: f.knoten ?? null,
+    sub: f.sub ?? 0,
+    image: copyWebp(join(RAW, "art/tank", `${n + 1}.webp`), ROOT, `assets/tank/form-${n + 1}.webp`),
+  })),
   mods: MODS.map((m, n) => ({
     name: t(m.nameKey),
     key: m.nameKey.replace("tank.mod.", ""),

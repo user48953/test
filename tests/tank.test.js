@@ -140,3 +140,12 @@ test("saved tanks load clamped", () => {
   assert.equal(t.license, true);
   assert.deepEqual(loadTank(null), emptyTank());
 });
+
+test("every form's picture is a WebP file in assets/", async () => {
+  const { readFileSync } = await import("node:fs");
+  TANK.forms.forEach((f, n) => {
+    assert.equal(f.image, `assets/tank/form-${n + 1}.webp`);
+    const buf = readFileSync(new URL(`../${f.image}`, import.meta.url));
+    assert.equal(buf.toString("ascii", 8, 12), "WEBP", f.name);
+  });
+});

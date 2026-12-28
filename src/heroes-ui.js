@@ -1,12 +1,13 @@
 // The Heroes tab: each hero's level, stars, skills and exclusive weapon (now and
 // goal), the stats and costs in between, their four equipment pieces, and
-// formation suggestions. Heroes are shown as initial badges, not portraits.
+// formation suggestions. Portraits and equipment icons are the game's art, as
+// wild-hoggs.com serves it.
 
 import { el, fmt, compact, stepper, kpi } from "./dom.js";
 import {
   HEROES, HERO_BY_ID, FACTIONS, FACTION_IDS, MAX_LEVEL, WEAPON_MAX, WEAPON_STAR_STEP, SLOTS, FORMATIONS, FRONT, FORMATION_SIZE,
   EQUIPMENT, ORANGE, FORGE_STEPS, COUNTERS, counteredBy, maxStars, skillMax, skillCap, starLabel, bookColor,
-  hqForLevel, cleanProgress, maxProgress, heroStats, heroPower, heroCost, ensureEntry, heroNow, gearTotals, pieceStats,
+  itemFor, hqForLevel, cleanProgress, maxProgress, heroStats, heroPower, heroCost, ensureEntry, heroNow, gearTotals, pieceStats,
   pieceCost, pieceLimits, pieceCap, pieceMaxCap, cleanPiece, maxPiece, pieceName, pieceQuality, promoteBlocker, forgeBlocker,
   emptyRoster, suggestFormations, idealLineups, lineupNotes, lineupFaction, rosterTotals,
 } from "./heroes.js";
@@ -24,13 +25,11 @@ const SKILL_TYPE = { normal: "Normal attack", active: "Active", global: "Global"
 const QUALITY_CLASS = { 1: "q-orange", 2: "q-purple", 3: "q-blue" };
 const PIECE_CLASS = { 2: "q-green", 3: "q-blue", 4: "q-purple", 5: "q-orange", 6: "q-red" };
 
-const initials = (name) => {
-  const words = name.split(/\s+/);
-  return words.length > 1 ? (words[0][0] + words[1][0]).toUpperCase() : name.slice(0, 2);
-};
-
-function badge(hero, cls = "") {
-  return el("span", { class: `hb f-${hero.faction} ${QUALITY_CLASS[hero.quality]} ${cls}`.trim(), "aria-hidden": "true" }, initials(hero.name));
+// A hero's portrait (the game's art) on a faction-tinted card, ringed in the
+// grade's color. The name sits next to it, so the image itself is decorative.
+function portrait(hero, cls = "") {
+  return el("span", { class: `hp f-${hero.faction} ${QUALITY_CLASS[hero.quality]} ${cls}`.trim() },
+    el("img", { src: hero.thumb, alt: "", loading: "lazy", decoding: "async", width: 160, height: 240 }));
 }
 
 const placement = (hero) => (hero.role === "defense" ? "Front row" : "Back row");
@@ -145,7 +144,7 @@ function heroRow(roster, hero, change) {
       type: "button", class: "hero-toggle", id: `hero-toggle-${hero.id}`, "aria-expanded": String(open),
       onclick: () => change(() => (ui.open = open ? null : hero.id)),
     },
-      badge(hero),
+      portrait(hero),
       el("span", { class: "hero-name" },
         el("b", {}, hero.name), el("small", { class: "muted" }, hero.title),
         el("span", { class: "hero-chips" },
@@ -177,6 +176,9 @@ function heroDetail(roster, hero, change) {
   });
   return el("div", { class: "hero-detail" },
     el("div", { class: "hero-detail-top" },
+      el("figure", { class: `hero-figure f-${hero.faction} ${QUALITY_CLASS[hero.quality]}` },
+        el("img", { src: hero.image, alt: `${hero.name}, ${hero.title}`, loading: "lazy", decoding: "async", width: 280, height: 420 })),
+      el("div", { class: "hero-detail-info" },
       el("label", { class: "check", for: `hero-own-${hero.id}` },
         el("input", {
           type: "checkbox", id: `hero-own-${hero.id}`, checked: owned,
@@ -189,13 +191,13 @@ function heroDetail(roster, hero, change) {
         el("small", { class: "muted" }, owned ? "Counted in totals and formations." : `Recruiting takes 10 of ${hero.name}'s medals.`)),
       el("p", { class: "hero-place" },
         el("span", { class: "chip active" }, placement(hero)),
-        ` ${ROLE[hero.role]} hero · lead ${troopOf(hero)} troops (${FACTIONS[hero.faction].name})`)),
+        ` ${ROLE[hero.role]} hero · lead ${troopOf(hero)} troops (${FACTIONS[hero.faction].name})`),
+      skillList(hero))),
     el("div", { class: "tank-grid" },
       progressBox(hero, "now", "Now", nowP, set),
       progressBox(hero, "goal", "Goal", goalP, set, change)),
     statsTable(hero, nowP, goalP, gear),
     costBox(hero, nowP, goalP, owned),
-    skillList(hero),
     gearSection(roster, hero, change));
 }
 
@@ -334,10 +336,14 @@ function gearSlot(hero, slot, piece, setPiece) {
   const q = pieceQuality(piece);
   const blockP = promoteBlocker(piece);
   const blockF = forgeBlocker(piece);
+  const item = piece.q ? itemFor(slot, piece.q) : null;
   return el("div", { class: `gear-slot ${piece.q ? PIECE_CLASS[q] : "is-empty"}` },
     el("div", { class: "gear-head" },
-      el("b", {}, EQUIPMENT.slots[slot - 1]),
-      el("span", { class: "gear-name" }, piece.q ? `${pieceName(slot, piece)} · ${EQUIPMENT.qualities[q]}` : "Empty")),
+      el("span", { class: "gear-icon", "aria-hidden": "true" },
+        item ? el("img", { src: q === 6 ? item.redImage : item.image, alt: "", loading: "lazy", decoding: "async", width: 128, height: 128 }) : "+"),
+      el("span", { class: "gear-title" },
+        el("b", {}, EQUIPMENT.slots[slot - 1]),
+        el("span", { class: "gear-name" }, piece.q ? `${pieceName(slot, piece)} · ${EQUIPMENT.qualities[q]}` : "Empty"))),
     el("label", { class: "hfield", for: id("q") },
       el("span", { class: "field-label" }, "Quality"),
       el("select", { id: id("q"), onchange: (e) => setPiece(slot, { q: Number(e.target.value), lv: 0, pr: 0, my: 0 }) },
@@ -396,7 +402,7 @@ function formationCard(roster, ids, n, owned, used, change) {
     return el("label", { class: "form-slot", for: id },
       el("span", { class: "field-label" }, i < FRONT ? `Front ${i + 1}` : `Back ${i - FRONT + 1}`),
       el("span", { class: "form-pick" },
-        current ? badge(HERO_BY_ID[current], "hb-small") : el("span", { class: "hb hb-small hb-empty", "aria-hidden": "true" }, "+"),
+        current ? portrait(HERO_BY_ID[current], "hp-small") : el("span", { class: "hp hp-small hp-empty", "aria-hidden": "true" }, "+"),
         el("select", {
           id,
           onchange: (e) => change((r) => {

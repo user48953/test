@@ -8,26 +8,13 @@ import {
   spendWrenches, tankTotals,
 } from "./tank.js";
 
-// ---------- the vehicle, drawn ----------
-// Simple side views, one per form (not the game's art). Body in ink, weapon in accent.
-
-const WHEELS = (xs, y, r) => xs.map((x) => `<circle cx="${x}" cy="${y}" r="${r}"/><circle class="hub" cx="${x}" cy="${y}" r="${r * 0.4}"/>`).join("");
-const TRACKS = '<rect x="14" y="36" width="92" height="14" rx="7"/>' + WHEELS([24, 40, 56, 72, 88, 98], 43, 4.2);
-const FORM_ART = [
-  // Conqueror: an open jeep with a roll bar and a small launcher.
-  `<path d="M14 32h88l-4-10H72l-8-8H44l-6 8H20z"/><path class="frame" d="M46 14v-6h18v6" fill="none" stroke-width="3"/>${WHEELS([32, 86], 38, 8)}<rect class="gun" x="74" y="8" width="22" height="6" rx="2" transform="rotate(-12 74 11)"/>`,
-  // Cheetah: a six-wheeled armored car with a small turret.
-  `<path d="M12 34h96l-6-14H82l-4-6H26l-8 6H12z"/><rect x="42" y="6" width="26" height="10" rx="3"/><rect class="gun" x="66" y="8" width="26" height="4" rx="2"/>${WHEELS([26, 48, 90], 38, 7)}`,
-  // Hercules: a tracked tank with a long gun.
-  `${TRACKS}<path d="M10 36h100l-8-12H20z"/><path d="M36 24l6-10h30l6 10z"/><rect class="gun" x="74" y="15" width="40" height="5" rx="2"/>`,
-  // Destroyer: a tracked carrier with a raised missile pod.
-  `${TRACKS}<path d="M10 36h100l-8-12H20z"/><g transform="rotate(-24 60 22)"><rect class="gun" x="38" y="8" width="46" height="16" rx="3"/><circle class="hub" cx="78" cy="12" r="2.5"/><circle class="hub" cx="78" cy="20" r="2.5"/><circle class="hub" cx="70" cy="12" r="2.5"/><circle class="hub" cx="70" cy="20" r="2.5"/></g>`,
-  // Destroyer-EX: a tracked carrier with a laser emitter on a mast.
-  `${TRACKS}<path d="M10 36h100l-8-12H20z"/><rect x="52" y="12" width="6" height="14"/><path class="gun" d="M42 12l13-10 13 10-13 6z"/><path class="beam" d="M68 8h40M66 4h30" fill="none" stroke-width="2" stroke-linecap="round"/>`,
-];
+// ---------- the vehicle ----------
+// Each form's picture is the game's vehicle art (as wild-hoggs.com serves it).
 
 export function vehicleArt(form, cls = "veh") {
-  return el("span", { class: cls, html: `<svg viewBox="0 0 120 56" aria-hidden="true">${FORM_ART[form]}</svg>` });
+  const f = TANK.forms[form];
+  return el("span", { class: cls },
+    el("img", { src: f.image, alt: f.name, loading: "lazy", decoding: "async" }));
 }
 
 // What each modification does, in short. The game's own text is longer.
