@@ -2,7 +2,8 @@
 
 A browser app that simulates how a Last Z: Survival Shooter account works through
 the Laboratory research trees. Start from zero and choose every upgrade yourself,
-or let the auto plan choose for you.
+or let the auto plan choose for you. Two more tabs plan the tank (Mod Vehicle) and
+your heroes: stats, equipment and formations.
 
 The trees are built from five community sources (see [Where the data comes
 from](#where-the-data-comes-from)): 17 trees, 322 research, 2,710 levels, with
@@ -46,15 +47,56 @@ their real names, links, level counts, costs, bonuses and power.
 - **Bonuses**: vehicle power, All Heroes' ATK and DEF, and every troop bonus your
   level, modifications and nodes give.
 
+**Heroes** (its own tab): all 36 heroes, their gear and your formations.
+
+- **Roster**: each hero's grade, faction and troop type (Blood Rose leads
+  Assaulters, Wings of Dawn Shooters, Guard of Order Riders), role, skills and
+  exclusive weapon. Filter by faction or role, or search by hero or skill name.
+  Heroes are shown as initial badges, not the game's portraits.
+- **Now and goal**: tick the heroes you have, then set where each one is now and
+  where you want it: level (1–175), stars (five stars of five steps; heroes that
+  awaken go on to five awakened stars), the three skills (capped by stars: Lv 5 per
+  star up to 20 at 4★, 30 at 5★, up to 55 when awakened) and the exclusive weapon
+  (Lv 0–25, from 2★).
+- **Stats and power**: ATK, DEF, troop capacity and hero power now and at the goal,
+  with power split into level, stars, skills (and the exclusive talent), weapon and
+  equipment. The game adds more power from buildings, research, the tank, Hall of
+  Honor and outfits; those aren't counted.
+- **Costs**: hero EXP (and the HQ level the goal level needs: hero Lv ÷ 5, rounded
+  up), the hero's own medals (975 from 0★ to 5★, plus 10 to recruit), awakening
+  badges (500), skill books by color (9,900 per skill to Lv 30) and weapon shards
+  (590 to Lv 25). The top of the tab adds them up for every hero you own.
+- **Equipment**: four slots per hero (Firearms, Helmet, Armor, Combat Boots). Pick a
+  quality and set the enhance level (blue to 20, purple to 30, orange to 50); orange
+  pieces also promote (from Lv 20, five stars of six steps, +5 levels per star) and
+  forge (six steps that raise base stats up to +200%; MAX turns the piece red and
+  adds 25 levels, so up to Lv 100). Each piece shows its stats, power, the next
+  level's alloy and everything to max. Promotion and forging follow the game's
+  order: a step that needs a level or promotion first stays locked until then.
+- **Formations**: three formations, two heroes in front and three behind.
+  **Suggest from my heroes** fills them: for each formation it tries each faction's
+  best team (two defense heroes in front, three attack or support behind, by power,
+  topped up from other factions if needed), counts each same-faction hero as 5%
+  extra and keeps the best; each hero is used once. Each formation shows its main
+  faction, the troops to send, what they beat and lose to, and warnings (attack
+  heroes in front, empty slots, mixed factions). A reference table lists each
+  faction's strongest five with every hero fully upgraded.
+- **Placement guide**: the rules of thumb behind the suggestions. The row layout,
+  troop matching and counters (Shooters beat Assaulters, Assaulters beat Riders,
+  Riders beat Shooters) come from community guides, not the game's own text; the
+  faction bonus size (about +5% troop ATK and DEF per matching hero, +10% troop
+  capacity at five) is one guide's report and is worth checking on the formation
+  screen in the game.
+
 **Game accounts**: keep a separate setup for each of your Last Z accounts (a main
 and farm accounts, say). Pick one from **Game account** at the top of the page, or
 use **Manage accounts** to create, rename, open or delete one (up to 20). Each
-account has its own settings, free plan, real-time game and tank; a new one starts from
+account has its own settings, free plan, real-time game, tank and heroes; a new one starts from
 zero with default settings. Switching saves the account you're leaving first.
 
 **Account passwords**: in **Manage accounts** you can give the open account a
 password (at least 6 characters), change it, remove it, or lock the account again.
-A password encrypts that account's settings, plan and game in your browser before
+A password encrypts that account's settings, plan, game, tank and heroes in your browser before
 they're saved anywhere (AES-256-GCM, key derived from the password with PBKDF2,
 310,000 rounds; see `src/vault.js`). Without the password nobody can open them,
 including anyone else using your browser or your claude.ai sign-in. Account names
@@ -62,7 +104,7 @@ stay readable. The password is never stored, so if you forget it, that account's
 data can't be recovered. An unlocked account stays unlocked until you reload or
 lock it; a locked one shows an **Unlock** button and saves nothing until unlocked.
 
-**Saving**: your settings, your free plan and your real-time game save as you go.
+**Saving**: your settings, your free plan, your real-time game, your tank and your heroes save as you go.
 On the published claude.ai page, signed in, they save to your own records for the
 page, which nobody else can read (not even the page's owner) and which follow you
 to any device, along with your list of game accounts; the header says "Saved to
@@ -124,7 +166,10 @@ totals per tree, tree requirements, which numbers are flagged as estimates), tha
 every research level was unlocked and affordable when it started, that resources
 never go negative, that the run is deterministic, that a long run completes every
 tree after the trees it needs, and that manual play (starting research, queue
-limits, time skips, speedups, saving) behaves correctly.
+limits, time skips, speedups, saving) behaves correctly. The tank and hero tests
+check their totals (70,700 wrenches; 975 medals to 5★), stat and power formulas,
+costs, equipment caps and steps, formation suggestions and that saved data is
+cleaned on load.
 
 ## Where the data comes from
 
@@ -135,6 +180,8 @@ limits, time skips, speedups, saving) behaves correctly.
 | [lastz.gg](https://lastz.gg/basics/technologies) | Shooter, Assaulter and Rider Training (exact costs, bonuses and power per level); a level-by-level check of Unit Special Training |
 | [gamides.com](https://gamides.com/research/) | Tree descriptions, and badge totals to cross-check ztools.co.uk |
 | [wild-hoggs.com](https://wild-hoggs.com/tools/research/) | Elite Troops and Rapid Growth, which the other sites don't list: research, links and the level each link needs, Laboratory levels, Electricity and Zents costs, bonuses, power and the game's research timers |
+| [wild-hoggs.com heroes](https://wild-hoggs.com/heroes/) and [equipment](https://wild-hoggs.com/equipment/) | The 36 heroes: grade, faction, troop type, role, skill names and unlock levels, exclusive weapon and awakening; ATK, DEF and troop capacity by level and stars, each hero's ATK/DEF factors and weapon stats; hero EXP per level; medal, awakening, skill book and weapon shard costs; the power formula; equipment names, stats per level, enhance, promotion and forge costs. Only numbers and names are used: skill descriptions and the site's text aren't copied |
+| [lastz.gg formation guide](https://lastz.gg/basics/formation) and [packsify.com formation guide](https://www.packsify.com/blogs/last-z-survival-shooter-formation-squad-guide) | Formation rules of thumb: which faction leads which troops and the counters (lastz.gg); two heroes in front and three behind, and the reported faction bonus (packsify.com). Rewritten in our own words |
 | [wild-hoggs.com tank](https://wild-hoggs.com/tools/tank/) | The tank: upgrade EXP and blueprints per level, ratings and their discounts, Mia's skill, the license's average crit, the 49 modifications with their wrenches, power, hero and troop bonuses, the blueprint nodes, and the levels where the vehicle changes form. The 70,700-wrench total matches [ztools.co.uk](https://ztools.co.uk/tools/tank-modifications/) and [lastz.gg](https://lastz.gg/calculators/tank-modifications) |
 
 Where the sources disagree, the one with level-by-level numbers wins, and the tree
@@ -169,7 +216,7 @@ treated as met.
 
 ```sh
 npm run fetch-sources   # downloads the sources into sources/raw/
-npm run build-data      # parses them into src/research-data.js and src/tank-data.js, and copies the tree art
+npm run build-data      # parses them into src/research-data.js, src/tank-data.js and src/hero-data.js, and copies the tree art
 ```
 
 The build parses the pages and the sites' JavaScript data as plain data (nothing
@@ -209,11 +256,17 @@ before writing. `npm test` then checks the result.
 | `src/tank-data.js` | The tank, generated from wild-hoggs.com (don't edit by hand) |
 | `src/tank.js` | Tank engine: blueprint costs with discounts, modification order, forms, totals (no DOM) |
 | `src/tank-ui.js` | The Tank tab |
+| `src/hero-data.js` | Heroes and equipment, generated from wild-hoggs.com (don't edit by hand) |
+| `src/heroes.js` | Hero engine: stats, power, costs, equipment, formation suggestions (no DOM) |
+| `src/heroes-ui.js` | The Heroes tab |
 | `src/dom.js` | DOM and number helpers shared by the UI modules |
 | `src/app.js` | UI: settings, free planning, real-time play, auto plan, chart, tree map, research details, tabs, accounts and saving |
 | `scripts/fetch-sources.sh` | Downloads the sources into `sources/raw/` |
 | `scripts/build-research-data.mjs` | Builds `src/research-data.js` from them |
 | `scripts/build-tank-data.mjs` | Builds `src/tank-data.js` from them |
+| `scripts/build-hero-data.mjs` | Builds `src/hero-data.js` from them |
+| `scripts/source-literals.mjs` | Reads the sites' saved pages and scripts as plain data for the build scripts |
 | `tests/sim.test.js` | Data and simulator tests (`node --test`) |
 | `tests/tank.test.js` | Tank data and engine tests |
+| `tests/heroes.test.js` | Hero data, stats, costs, equipment and formation tests |
 | `tests/vault.test.js` | Encryption tests |

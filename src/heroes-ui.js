@@ -1,0 +1,453 @@
+// The Heroes tab: each hero's level, stars, skills and exclusive weapon (now and
+// goal), the stats and costs in between, their four equipment pieces, and
+// formation suggestions. Heroes are shown as initial badges, not portraits.
+
+import { el, fmt, compact, stepper, kpi } from "./dom.js";
+import {
+  HEROES, HERO_BY_ID, FACTIONS, FACTION_IDS, MAX_LEVEL, WEAPON_MAX, WEAPON_STAR_STEP, SLOTS, FORMATIONS, FRONT, FORMATION_SIZE,
+  EQUIPMENT, ORANGE, FORGE_STEPS, COUNTERS, counteredBy, maxStars, skillMax, skillCap, starLabel, bookColor,
+  hqForLevel, cleanProgress, maxProgress, heroStats, heroPower, heroCost, ensureEntry, heroNow, gearTotals, pieceStats,
+  pieceCost, pieceLimits, pieceCap, pieceMaxCap, cleanPiece, maxPiece, pieceName, pieceQuality, promoteBlocker, forgeBlocker,
+  emptyRoster, suggestFormations, idealLineups, lineupNotes, lineupFaction, rosterTotals,
+} from "./heroes.js";
+
+const ui = {
+  open: null,
+  filter: { faction: "", role: "", owned: false, q: "" },
+  confirmReset: false,
+  confirmTimer: null,
+  message: "",
+};
+
+const ROLE = { attack: "Attack", defense: "Defense", support: "Support" };
+const SKILL_TYPE = { normal: "Normal attack", active: "Active", global: "Global" };
+const QUALITY_CLASS = { 1: "q-orange", 2: "q-purple", 3: "q-blue" };
+const PIECE_CLASS = { 2: "q-green", 3: "q-blue", 4: "q-purple", 5: "q-orange", 6: "q-red" };
+
+const initials = (name) => {
+  const words = name.split(/\s+/);
+  return words.length > 1 ? (words[0][0] + words[1][0]).toUpperCase() : name.slice(0, 2);
+};
+
+function badge(hero, cls = "") {
+  return el("span", { class: `hb f-${hero.faction} ${QUALITY_CLASS[hero.quality]} ${cls}`.trim(), "aria-hidden": "true" }, initials(hero.name));
+}
+
+const placement = (hero) => (hero.role === "defense" ? "Front row" : "Back row");
+const troopOf = (hero) => FACTIONS[hero.faction].troop;
+
+// ---------- the view ----------
+
+// `roster` is the saved state; `change(fn)` mutates it, saves and redraws.
+export function renderHeroes(root, roster, change) {
+  const active = document.activeElement;
+  const focusId = active?.id;
+  const caret = active && "selectionStart" in active && active.type === "search" ? active.selectionStart : null;
+  const totals = rosterTotals(roster);
+  root.replaceChildren(
+    summaryPanel(roster, totals, change),
+    rosterPanel(roster, change),
+    formationPanel(roster, change),
+    guidePanel(),
+  );
+  if (focusId) {
+    const next = document.getElementById(focusId);
+    next?.focus();
+    if (caret !== null && next?.setSelectionRange) next.setSelectionRange(caret, caret);
+  }
+}
+
+function summaryPanel(roster, t, change) {
+  const books = ["Orange", "Purple", "Blue"].filter((c) => t.cost.books[c]).map((c) => `${compact(t.cost.books[c])} ${c.toLowerCase()}`);
+  const gearBits = [
+    t.gear.cores && `${compact(t.gear.cores)} ${EQUIPMENT.materials.cores}`,
+    t.gear.stones && `${compact(t.gear.stones)} ${EQUIPMENT.materials.stones}`,
+    t.gear.spares && `${t.gear.spares} spare orange pieces`,
+  ].filter(Boolean);
+  const reset = () => {
+    if (!ui.confirmReset) {
+      ui.confirmReset = true;
+      clearTimeout(ui.confirmTimer);
+      ui.confirmTimer = setTimeout(() => change(() => (ui.confirmReset = false)), 4000);
+      return change(() => {});
+    }
+    ui.confirmReset = false;
+    change((r) => {
+      Object.assign(r, emptyRoster());
+      ui.message = "Heroes cleared.";
+    });
+  };
+  return el("section", { class: "panel hero-top" },
+    el("div", {},
+      el("div", { class: "eyebrow" }, "Your heroes"),
+      el("h2", { class: "tank-name" }, "Heroes"),
+      el("p", { class: "muted hero-lede" }, "Tick the heroes you have, enter where they are now and where you want them, and see the stats, power and materials in between. Then let the planner place them in formations.")),
+    el("div", { class: "kpis tank-kpis" },
+      kpi("Heroes owned", `${t.owned} / ${HEROES.length}`, t.owned ? "with goals below" : "none ticked yet"),
+      kpi("Hero power", compact(t.power), "level, stars, skills, weapon and gear"),
+      kpi("EXP to goals", compact(t.cost.exp), t.cost.hq ? `goal levels need HQ ${t.cost.hq}` : "no level goals"),
+      kpi("Hero medals", fmt.format(t.cost.medals), "each hero's own medals, to goal stars"),
+      kpi("Skill books", books.length ? books.join(" · ") : "0", "to goal skill levels"),
+      kpi("Weapon shards", fmt.format(t.cost.weaponShards), t.cost.awaken ? `+ ${fmt.format(t.cost.awaken)} awakening badges` : "exclusive weapons, to goal"),
+      kpi("Gear to max", `${compact(t.gear.alloy)} alloy`, gearBits.length ? gearBits.join(" · ") : "every worn piece, fully upgraded")),
+    el("div", { class: "tank-actions" },
+      el("button", {
+        type: "button", class: "btn", id: "heroes-goal-max", disabled: !t.owned,
+        onclick: () => change((r) => {
+          for (const h of HEROES) if (r.heroes[h.id]?.owned) r.heroes[h.id].goal = maxProgress(h);
+          ui.message = "Every owned hero's goal is now fully upgraded.";
+        }),
+      }, "Max every goal"),
+      el("button", { type: "button", class: `btn${ui.confirmReset ? " danger" : ""}`, id: "heroes-reset", onclick: reset },
+        ui.confirmReset ? "Click again to clear" : "Clear heroes"),
+      ui.message ? el("p", { class: "plan-message", role: "status" }, ui.message) : null));
+}
+
+// ---------- the roster ----------
+
+function rosterPanel(roster, change) {
+  const f = ui.filter;
+  const q = f.q.trim().toLowerCase();
+  const shown = HEROES
+    .filter((h) => (!f.faction || h.faction === f.faction) && (!f.role || h.role === f.role) && (!f.owned || roster.heroes[h.id]?.owned))
+    .filter((h) => !q || h.name.toLowerCase().includes(q) || h.title.toLowerCase().includes(q) || h.skills.some((s) => s.name.toLowerCase().includes(q)))
+    .sort((a, b) => a.quality - b.quality || b.grade.localeCompare(a.grade) || a.name.localeCompare(b.name));
+  const select = (id, label, value, options, onSet) => el("label", { class: "hfield", for: id },
+    el("span", { class: "field-label" }, label),
+    el("select", { id, onchange: (e) => onSet(e.target.value) },
+      ...options.map(([v, text]) => el("option", { value: v, selected: v === value }, text))));
+  const setFilter = (patch) => change(() => Object.assign(ui.filter, patch));
+  return el("section", { class: "panel" },
+    el("div", { class: "panel-head" },
+      el("h2", {}, "Roster"),
+      el("p", { class: "panel-sub" }, `${shown.length} of ${HEROES.length} heroes · open one to plan it`)),
+    el("div", { class: "hero-filters" },
+      select("hero-f-faction", "Faction", f.faction, [["", "All factions"], ...FACTION_IDS.map((id) => [id, `${FACTIONS[id].name} (${FACTIONS[id].troop})`])], (v) => setFilter({ faction: v })),
+      select("hero-f-role", "Role", f.role, [["", "All roles"], ...Object.entries(ROLE)], (v) => setFilter({ role: v })),
+      el("label", { class: "hfield", for: "hero-f-q" },
+        el("span", { class: "field-label" }, "Search"),
+        el("input", { type: "search", id: "hero-f-q", class: "num-input wide hero-search", value: f.q, placeholder: "Hero or skill", oninput: (e) => setFilter({ q: e.target.value }) })),
+      el("label", { class: "check hero-owned-filter", for: "hero-f-owned" },
+        el("input", { type: "checkbox", id: "hero-f-owned", checked: f.owned, onchange: (e) => setFilter({ owned: e.target.checked }) }),
+        "Owned only")),
+    shown.length
+      ? el("ul", { class: "hero-list" }, ...shown.map((h) => heroRow(roster, h, change)))
+      : el("p", { class: "muted" }, "No hero matches these filters."));
+}
+
+function heroRow(roster, hero, change) {
+  const entry = roster.heroes[hero.id];
+  const owned = !!entry?.owned;
+  const open = ui.open === hero.id;
+  const now = owned ? heroNow(roster, hero.id) : null;
+  return el("li", { class: `hero-row${open ? " is-open" : ""}${owned ? " is-owned" : ""}` },
+    el("button", {
+      type: "button", class: "hero-toggle", id: `hero-toggle-${hero.id}`, "aria-expanded": String(open),
+      onclick: () => change(() => (ui.open = open ? null : hero.id)),
+    },
+      badge(hero),
+      el("span", { class: "hero-name" },
+        el("b", {}, hero.name), el("small", { class: "muted" }, hero.title),
+        el("span", { class: "hero-chips" },
+          el("span", { class: `chip grade ${QUALITY_CLASS[hero.quality]}` }, hero.grade),
+          el("span", { class: `chip f-${hero.faction}` }, troopOf(hero)),
+          el("span", { class: "chip resources" }, ROLE[hero.role]),
+          hero.weapon ? el("span", { class: "chip resources" }, "Weapon") : null,
+          hero.awaken ? el("span", { class: "chip resources" }, "Awakens") : null)),
+      el("span", { class: "hero-now" }, owned
+        ? [el("b", {}, `Lv ${entry.now.lv} · ${starLabel(entry.now.st)}`), el("small", { class: "muted" }, `${compact(now.power.total)} power`)]
+        : el("small", { class: "muted" }, "Not owned")),
+      el("span", { class: "tree-chev", "aria-hidden": "true" }, "▾")),
+    open ? heroDetail(roster, hero, change) : null);
+}
+
+function heroDetail(roster, hero, change) {
+  const entry = roster.heroes[hero.id];
+  const owned = !!entry?.owned;
+  const nowP = entry?.now ?? cleanProgress(hero, {});
+  const goalP = entry?.goal ?? nowP;
+  const gear = gearTotals(entry?.gear ?? []);
+  const set = (which, patch) => change((r) => {
+    const e = ensureEntry(r, hero.id);
+    e[which] = cleanProgress(hero, { ...e[which], ...patch, sk: patch.sk ?? e[which].sk });
+    // The goal never sits below where the hero is now.
+    const n = e.now;
+    const g = e.goal;
+    e.goal = cleanProgress(hero, { lv: Math.max(n.lv, g.lv), st: Math.max(n.st, g.st), sk: g.sk.map((v, i) => Math.max(v, n.sk[i])), wp: Math.max(n.wp, g.wp) });
+  });
+  return el("div", { class: "hero-detail" },
+    el("div", { class: "hero-detail-top" },
+      el("label", { class: "check", for: `hero-own-${hero.id}` },
+        el("input", {
+          type: "checkbox", id: `hero-own-${hero.id}`, checked: owned,
+          onchange: (e) => change((r) => {
+            ensureEntry(r, hero.id).owned = e.target.checked;
+            if (!e.target.checked) r.formations = r.formations.map((f) => f.map((id) => (id === hero.id ? null : id)));
+          }),
+        }),
+        "I have this hero",
+        el("small", { class: "muted" }, owned ? "Counted in totals and formations." : `Recruiting takes 10 of ${hero.name}'s medals.`)),
+      el("p", { class: "hero-place" },
+        el("span", { class: "chip active" }, placement(hero)),
+        ` ${ROLE[hero.role]} hero · lead ${troopOf(hero)} troops (${FACTIONS[hero.faction].name})`)),
+    el("div", { class: "tank-grid" },
+      progressBox(hero, "now", "Now", nowP, set),
+      progressBox(hero, "goal", "Goal", goalP, set, change)),
+    statsTable(hero, nowP, goalP, gear),
+    costBox(hero, nowP, goalP, owned),
+    skillList(hero),
+    gearSection(roster, hero, change));
+}
+
+function progressBox(hero, which, title, p, set, change) {
+  const id = (k) => `h-${hero.id}-${which}-${k}`;
+  const cap = skillCap(p.st);
+  const box = el("div", { class: "tank-box" },
+    el("h3", {}, title),
+    el("div", { class: "hfield" },
+      el("span", { class: "field-label" }, `Level · needs HQ ${hqForLevel(p.lv)}`),
+      stepper(id("lv"), p.lv, { min: 1, max: MAX_LEVEL, label: `${title} level`, onSet: (v) => set(which, { lv: v }) })),
+    el("div", { class: "hfield" },
+      el("span", { class: "field-label" }, `Stars · ${starLabel(p.st)} · step ${p.st} of ${maxStars(hero)}`),
+      stepper(id("st"), p.st, { min: 0, max: maxStars(hero), steps: [1, 5], label: `${title} star steps`, onSet: (v) => set(which, { st: v }) })),
+    ...hero.skills.map((s, n) => {
+      const max = Math.max(1, Math.min(skillMax(hero, n), cap));
+      const locked = p.lv < s.level;
+      return el("div", { class: "hfield" },
+        el("span", { class: "field-label" }, `${s.name} · Lv ${p.sk[n]}`),
+        stepper(id(`sk${n}`), p.sk[n], {
+          min: 1, max, steps: [1, 5], label: `${title} ${s.name} level`,
+          onSet: (v) => set(which, { sk: p.sk.map((x, i) => (i === n ? v : x)) }),
+        }),
+        locked ? el("small", { class: "warn-note" }, `Unlocks at hero Lv ${s.level}.`)
+          : max < skillMax(hero, n) ? el("small", { class: "muted" }, `${starLabel(p.st)} allows Lv ${cap}; more stars raise it.`) : null);
+    }),
+    hero.weapon ? el("div", { class: "hfield" },
+      el("span", { class: "field-label" }, `${hero.weapon.name} · Lv ${p.wp}`),
+      stepper(id("wp"), p.wp, { min: 0, max: p.st >= WEAPON_STAR_STEP ? WEAPON_MAX : 0, steps: [1, 5], label: `${title} weapon level`, onSet: (v) => set(which, { wp: v }) }),
+      p.st < WEAPON_STAR_STEP ? el("small", { class: "muted" }, "Unlocks at 2★.") : null) : null);
+  if (which === "goal") {
+    box.append(el("div", { class: "hero-actions" },
+      el("button", { type: "button", class: "btn", id: id("max"), onclick: () => set("goal", maxProgress(hero)) }, "Goal: fully upgraded"),
+      el("button", {
+        type: "button", class: "btn", id: id("reset"),
+        onclick: () => change((r) => {
+          const e = ensureEntry(r, hero.id);
+          e.goal = { ...e.now, sk: [...e.now.sk] };
+        }),
+      }, "Goal = now")));
+  }
+  return box;
+}
+
+function statsTable(hero, nowP, goalP, gear) {
+  const a = heroStats(hero, nowP, gear);
+  const b = heroStats(hero, goalP, gear);
+  const pa = heroPower(hero, nowP, gear.power);
+  const pb = heroPower(hero, goalP, gear.power);
+  const row = (label, x, y) => el("tr", {},
+    el("th", { scope: "row" }, label),
+    el("td", { class: "num" }, fmt.format(x)),
+    el("td", { class: "num" }, fmt.format(y)),
+    el("td", { class: `num ${y > x ? "good-note" : "muted"}` }, y > x ? `+${fmt.format(y - x)}` : "–"));
+  return el("div", { class: "hero-stats" },
+    el("h3", {}, "Stats"),
+    el("div", { class: "table-scroll" },
+      el("table", { class: "data" },
+        el("thead", {}, el("tr", {}, el("th", {}, ""), el("th", { class: "num" }, "Now"), el("th", { class: "num" }, "Goal"), el("th", { class: "num" }, "Gain"))),
+        el("tbody", {},
+          row("ATK", a.atk, b.atk),
+          row("DEF", a.def, b.def),
+          row("Troop capacity", a.troops, b.troops),
+          row("Power", pa.total, pb.total),
+          row("· from level", pa.level, pb.level),
+          row("· from stars", pa.stars, pb.stars),
+          row("· from skills", pa.skills, pb.skills),
+          hero.weapon ? row("· from weapon", pa.weapon, pb.weapon) : null,
+          row("· from equipment", pa.equipment, pb.equipment)))),
+    el("p", { class: "muted small-note" }, "ATK and DEF include the equipment's flat bonuses. In the game, buildings, research, the tank, Hall of Honor and outfits add more power."));
+}
+
+function costBox(hero, nowP, goalP, owned) {
+  const c = heroCost(hero, nowP, goalP, { recruited: owned });
+  const color = bookColor(hero);
+  const items = [
+    ["EXP", c.exp ? `${fmt.format(c.exp)} (hero Lv ${goalP.lv} needs HQ ${c.hq})` : "0"],
+    [`${hero.name}'s medals`, fmt.format(c.medals) + (owned ? "" : " (includes recruiting)")],
+    hero.awaken ? [hero.awaken.name, fmt.format(c.awaken)] : null,
+    [`${color} skill books`, c.books ? `${fmt.format(c.books)} (${c.booksBySkill.map((b, n) => `${hero.skills[n].name} ${fmt.format(b)}`).join(", ")})` : "0"],
+    hero.weapon ? [`${hero.weapon.name} shards`, fmt.format(c.weaponShards)] : null,
+  ].filter(Boolean);
+  return el("div", { class: "hero-cost" },
+    el("h3", {}, "Now → goal costs"),
+    el("dl", { class: "cost-list" }, ...items.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)])),
+    hero.awaken?.season ? el("p", { class: "muted small-note" }, `Awakening opens in Season ${hero.awaken.season}, day ${hero.awaken.day}, after 5★.`) : null);
+}
+
+function skillList(hero) {
+  return el("div", { class: "hero-skills" },
+    el("h3", {}, "Skills"),
+    el("ul", {},
+      ...hero.skills.map((s) => el("li", {},
+        el("b", {}, s.name), ` · ${SKILL_TYPE[s.type] ?? s.type} · from hero Lv ${s.level} · max Lv ${s.max}`)),
+      hero.talent ? el("li", {}, el("b", {}, hero.talent.name), ` · exclusive talent · from hero Lv ${hero.talent.level} and ${hero.talent.stars}★`) : null));
+}
+
+// ---------- equipment ----------
+
+function gearSection(roster, hero, change) {
+  const entry = roster.heroes[hero.id];
+  const pieces = entry?.gear ?? Array.from({ length: SLOTS }, () => ({ q: 0, lv: 0, pr: 0, my: 0 }));
+  const totals = gearTotals(pieces);
+  const setPiece = (slot, patch) => change((r) => {
+    const e = ensureEntry(r, hero.id);
+    e.gear[slot - 1] = cleanPiece(slot, { ...e.gear[slot - 1], ...patch });
+  });
+  return el("div", { class: "hero-gear" },
+    el("h3", {}, "Equipment"),
+    el("p", { class: "muted small-note" }, hero.role === "defense"
+      ? "Defense heroes usually upgrade armor first, attack heroes their gun."
+      : "Attack heroes usually upgrade their gun first, defense heroes their armor."),
+    el("div", { class: "gear-grid" }, ...pieces.map((p, i) => gearSlot(hero, i + 1, p, setPiece))),
+    totals.effects.length
+      ? el("p", { class: "small-note" }, el("b", {}, "All four: "), totals.effects.map(effectText).join(" · "), ` · ${compact(totals.power)} power`)
+      : null);
+}
+
+const effectText = (e) => `${e.name} +${e.pct ? `${e.value}%` : fmt.format(Math.round(e.value))}`;
+
+function gearSlot(hero, slot, piece, setPiece) {
+  const id = (k) => `g-${hero.id}-${slot}-${k}`;
+  const lim = pieceLimits(piece);
+  const s = pieceStats(slot, piece);
+  const next = piece.q && piece.lv < pieceCap(piece) ? pieceCost(piece, { ...piece, lv: piece.lv + 1 }) : null;
+  const toMax = pieceCost(piece, maxPiece(piece));
+  const costBits = [
+    toMax.alloy && `${compact(toMax.alloy)} alloy`,
+    toMax.cores && `${compact(toMax.cores)} ${EQUIPMENT.materials.cores}`,
+    toMax.zent && `${compact(toMax.zent)} ${EQUIPMENT.materials.zent}`,
+    toMax.spares && `${toMax.spares} spare orange pieces`,
+    toMax.stones && `${compact(toMax.stones)} ${EQUIPMENT.materials.stones}`,
+    toMax.pulse && `${compact(toMax.pulse)} ${EQUIPMENT.materials.pulse}`,
+    toMax.electricity && `${compact(toMax.electricity)} ${EQUIPMENT.materials.electricity}`,
+  ].filter(Boolean);
+  const q = pieceQuality(piece);
+  const blockP = promoteBlocker(piece);
+  const blockF = forgeBlocker(piece);
+  return el("div", { class: `gear-slot ${piece.q ? PIECE_CLASS[q] : "is-empty"}` },
+    el("div", { class: "gear-head" },
+      el("b", {}, EQUIPMENT.slots[slot - 1]),
+      el("span", { class: "gear-name" }, piece.q ? `${pieceName(slot, piece)} · ${EQUIPMENT.qualities[q]}` : "Empty")),
+    el("label", { class: "hfield", for: id("q") },
+      el("span", { class: "field-label" }, "Quality"),
+      el("select", { id: id("q"), onchange: (e) => setPiece(slot, { q: Number(e.target.value), lv: 0, pr: 0, my: 0 }) },
+        el("option", { value: 0, selected: !piece.q }, "Nothing worn"),
+        ...[2, 3, 4, 5].map((v) => el("option", { value: v, selected: piece.q === v }, `${EQUIPMENT.qualities[v]}${v === ORANGE ? " (red after MAX forge)" : ""}`)))),
+    piece.q && pieceMaxCap(piece.q) ? el("div", { class: "hfield" },
+      el("span", { class: "field-label" }, `Enhance Lv ${piece.lv} · cap ${pieceCap(piece)}${pieceCap(piece) < pieceMaxCap(piece.q) ? ` (up to ${pieceMaxCap(piece.q)})` : ""}`),
+      stepper(id("lv"), piece.lv, { min: lim.lvMin, max: lim.lvMax, label: `${EQUIPMENT.slots[slot - 1]} enhance level`, onSet: (v) => setPiece(slot, { lv: v }) })) : null,
+    piece.q === ORANGE ? el("div", { class: "hfield" },
+      el("span", { class: "field-label" }, `Promotion ${Math.floor(piece.pr / 6)}★${piece.pr % 6 ? ` (${piece.pr % 6}/6)` : ""}`),
+      stepper(id("pr"), piece.pr, { min: lim.prMin, max: lim.prMax, steps: [1, 6], label: `${EQUIPMENT.slots[slot - 1]} promotion steps`, onSet: (v) => setPiece(slot, { pr: v }) }),
+      blockP && blockP !== "maxed" ? el("small", { class: "muted" }, `${blockP}.`) : null) : null,
+    piece.q === ORANGE ? el("div", { class: "hfield" },
+      el("span", { class: "field-label" }, `Forge ${piece.my >= FORGE_STEPS ? "MAX" : `${piece.my}/${FORGE_STEPS}`}${piece.my ? ` · base stats +${EQUIPMENT.forge.boost[piece.my - 1]}%` : ""}`),
+      stepper(id("my"), piece.my, { min: 0, max: lim.myMax, steps: [1], label: `${EQUIPMENT.slots[slot - 1]} forge steps`, onSet: (v) => setPiece(slot, { my: v }) }),
+      blockF && blockF !== "maxed" ? el("small", { class: "muted" }, `Next forge step: ${blockF}.`) : null) : null,
+    piece.q ? el("p", { class: "small-note" }, s.effects.map(effectText).join(" · "), ` · ${compact(s.power)} power`) : null,
+    next ? el("p", { class: "small-note muted" }, `Next level: ${fmt.format(next.alloy)} alloy.`) : null,
+    costBits.length ? el("p", { class: "small-note muted" }, `To max: ${costBits.join(", ")}.`) : null);
+}
+
+// ---------- formations ----------
+
+function formationPanel(roster, change) {
+  const owned = HEROES.filter((h) => roster.heroes[h.id]?.owned);
+  const used = new Map();
+  roster.formations.forEach((f, n) => f.forEach((id) => id && used.set(id, n)));
+  return el("section", { class: "panel" },
+    el("div", { class: "panel-head" },
+      el("h2", {}, "Formations"),
+      el("p", { class: "panel-sub" }, "Two heroes in front, three behind. Each hero can stand in one formation.")),
+    el("div", { class: "tank-actions" },
+      el("button", {
+        type: "button", class: "btn primary", id: "form-suggest", disabled: !owned.length,
+        onclick: () => change((r) => {
+          r.formations = suggestFormations(r);
+          ui.message = "";
+        }),
+      }, "Suggest from my heroes"),
+      el("button", {
+        type: "button", class: "btn", id: "form-clear", disabled: !used.size,
+        onclick: () => change((r) => (r.formations = Array.from({ length: FORMATIONS }, () => Array(FORMATION_SIZE).fill(null)))),
+      }, "Clear formations"),
+      owned.length ? null : el("p", { class: "muted small-note" }, "Tick the heroes you own in the roster to fill formations.")),
+    el("div", { class: "form-grid" }, ...roster.formations.map((ids, n) => formationCard(roster, ids, n, owned, used, change))),
+    referenceLineups());
+}
+
+function formationCard(roster, ids, n, owned, used, change) {
+  const { main, count } = lineupFaction(ids);
+  const notes = lineupNotes(roster, ids);
+  const power = ids.filter(Boolean).reduce((s, id) => s + heroNow(roster, id).power.total, 0);
+  const slot = (i) => {
+    const id = `form-${n}-${i}`;
+    const current = ids[i];
+    return el("label", { class: "form-slot", for: id },
+      el("span", { class: "field-label" }, i < FRONT ? `Front ${i + 1}` : `Back ${i - FRONT + 1}`),
+      el("span", { class: "form-pick" },
+        current ? badge(HERO_BY_ID[current], "hb-small") : el("span", { class: "hb hb-small hb-empty", "aria-hidden": "true" }, "+"),
+        el("select", {
+          id,
+          onchange: (e) => change((r) => {
+            const v = e.target.value || null;
+            r.formations = r.formations.map((f) => f.map((x) => (x === v ? null : x)));
+            r.formations[n][i] = v;
+          }),
+        },
+          el("option", { value: "", selected: !current }, "Empty"),
+          ...owned.map((h) => el("option", { value: h.id, selected: h.id === current },
+            `${h.name} · ${ROLE[h.role]} · ${troopOf(h)}${used.has(h.id) && h.id !== current ? ` (in formation ${used.get(h.id) + 1})` : ""}`)))));
+  };
+  return el("div", { class: "tank-box form-card-hero" },
+    el("div", { class: "gear-head" },
+      el("h3", {}, `Formation ${n + 1}`),
+      main ? el("span", { class: `chip f-${main}` }, `${count[main]}× ${FACTIONS[main].name}`) : null),
+    el("div", { class: "form-row" }, ...[0, 1].map(slot)),
+    el("div", { class: "form-row" }, ...[2, 3, 4].map(slot)),
+    power ? el("p", { class: "small-note" }, `${compact(power)} hero power`) : null,
+    main ? el("p", { class: "small-note" },
+      `${FACTIONS[main].troop} troops beat ${FACTIONS[COUNTERS[main]].troop}s and lose to ${FACTIONS[counteredBy(main)].troop}s.`) : null,
+    notes.length ? el("ul", { class: "form-notes" }, ...notes.map((x) => el("li", { class: x.kind === "warn" ? "warn-note" : x.kind === "good" ? "good-note" : "muted" }, x.text))) : null);
+}
+
+function referenceLineups() {
+  return el("details", { class: "tank-table" },
+    el("summary", {}, "Best five per faction, with every hero fully upgraded"),
+    el("p", { class: "muted small-note" }, "For each faction: the two strongest defense heroes in front and the three strongest attack or support heroes behind, by power at full upgrades (no equipment). A guide to who is worth building, not a rule."),
+    el("div", { class: "table-scroll" },
+      el("table", { class: "data" },
+        el("thead", {}, el("tr", {}, el("th", {}, "Faction"), el("th", {}, "Front row"), el("th", {}, "Back row"))),
+        el("tbody", {}, ...idealLineups().map((l) => el("tr", {},
+          el("th", { scope: "row" }, `${FACTIONS[l.faction].name} (${FACTIONS[l.faction].troop})`),
+          el("td", {}, l.ids.slice(0, FRONT).map((id) => HERO_BY_ID[id].name).join(", ")),
+          el("td", {}, l.ids.slice(FRONT).map((id) => HERO_BY_ID[id].name).join(", "))))))));
+}
+
+function guidePanel() {
+  const item = (title, text) => el("li", {}, el("b", {}, title), ` ${text}`);
+  return el("section", { class: "panel" },
+    el("div", { class: "panel-head" },
+      el("h2", {}, "Placement guide"),
+      el("p", { class: "panel-sub" }, "Rules of thumb from community guides. Check them on the formation screen in the game.")),
+    el("ul", { class: "guide-list" },
+      item("Front row (2):", "defense heroes. Enemies reach them first, so they need DEF and troop HP more than damage."),
+      item("Back row (3):", "attack and support heroes. They deal the damage while the front holds."),
+      item("One faction, one troop type:", "each faction leads one troop type: Blood Rose with Assaulters, Wings of Dawn with Shooters, Guard of Order with Riders. Heroes and troops that match get the faction bonus; a mismatch gets nothing."),
+      item("Stack the faction:", "the bonus grows with each hero from the same faction, and all five from one faction gives the most. One guide reports +5% troop ATK and DEF per matching hero and +10% troop capacity at five; the game's formation screen shows the real figure."),
+      item("Counters:", "Shooters beat Assaulters, Assaulters beat Riders, Riders beat Shooters. Scout first and send the formation that counters the enemy's."),
+      item("First formation:", "your strongest heroes and best troops; it attacks and defends first. Keep gathering heroes in their own formation for resource runs."),
+      item("Gear:", "attack heroes take the gun first, defense heroes the armor.")),
+    el("p", { class: "muted small-note" },
+      "Sources: hero stats, costs and equipment from wild-hoggs.com; troop types and counters from lastz.gg's formation guide; row layout and the faction bonus figures from packsify.com's formation guide."));
+}

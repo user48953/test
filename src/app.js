@@ -7,6 +7,8 @@ import { makeLock, openLock, seal, unseal, isSealed, isLock } from "./vault.js";
 import { $, el, fmt, compact } from "./dom.js";
 import { loadTank } from "./tank.js";
 import { renderTank } from "./tank-ui.js";
+import { loadRoster } from "./heroes.js";
+import { renderHeroes } from "./heroes-ui.js";
 
 // v2: the trees were rebuilt from the four sources, so saves from the old
 // made-up trees no longer apply.
@@ -16,6 +18,7 @@ const TAB_KEY = "lastz-research-sim:tab:v2";
 const PLAN_KEY = "lastz-research-sim:plan:v2";
 const RULES_KEY = "lastz-research-sim:rules";
 const TANK_KEY = "lastz-research-sim:tank:v1";
+const HEROES_KEY = "lastz-research-sim:heroes:v1";
 const catalog = buildCatalog(TREES);
 const treeById = new Map(TREES.map((t) => [t.id, t]));
 const totalLevels = catalog.nodes.reduce((sum, n) => sum + n.maxLevel, 0);
@@ -148,13 +151,13 @@ function writeStorage(key, value) {
 
 // ---------- game accounts ----------
 // A player can keep several Last Z accounts (a main and farm accounts, say),
-// each with its own settings, free plan, real-time game and tank. The list and each
+// each with its own settings, free plan, real-time game, tank and heroes. The list and each
 // account's data live in this browser and, inside the claude.ai viewer, in
 // the player's own records too.
 
 const ACCOUNTS_KEY = "lastz-research-sim:accounts:v1";
 const MAX_ACCOUNTS = 20;
-const ACCOUNT_DATA = ["settings", "plan", "game", "tank"];
+const ACCOUNT_DATA = ["settings", "plan", "game", "tank", "heroes"];
 
 function loadAccounts(saved = readStorage(ACCOUNTS_KEY)) {
   const list = (Array.isArray(saved?.list) ? saved.list : [])
@@ -217,6 +220,7 @@ function loadConfig(saved = readPlain(localKey(STORAGE_KEY))) {
 
 let config = loadConfig();
 let tank = loadTank(readPlain(localKey(TANK_KEY)));
+let heroes = loadRoster(readPlain(localKey(HEROES_KEY)));
 
 // ---------- saving ----------
 // Everything saves in this browser at once. Inside the claude.ai viewer, with
@@ -229,6 +233,7 @@ const SAVES = {
   plan: { base: PLAN_KEY, browser: () => plan, account: () => plan },
   game: { base: PLAY_KEY, browser: () => playLab.toJSON(), account: () => playLab.toCompactJSON() },
   tank: { base: TANK_KEY, browser: () => tank, account: () => tank },
+  heroes: { base: HEROES_KEY, browser: () => heroes, account: () => heroes },
 };
 
 const cloud = {
@@ -370,6 +375,7 @@ function applyAccountData(data) {
   config = loadConfig(data.settings ?? null);
   plan = loadPlan(data.plan ?? null);
   tank = loadTank(data.tank ?? null);
+  heroes = loadRoster(data.heroes ?? null);
   playLab = (data.game && (Lab.fromCompactJSON(catalog, config, data.game) || Lab.fromJSON(catalog, config, data.game)))
     || new Lab(catalog, config);
   for (const key of ACCOUNT_DATA) save(key);
@@ -378,6 +384,7 @@ function applyAccountData(data) {
   run();
   renderPlay();
   renderTankView();
+  renderHeroesView();
 }
 
 // Connect to the player's records, load what's there, and upload what this
@@ -761,9 +768,9 @@ function renderPriority() {
 // ---------- tabs ----------
 
 let activeTab = "play";
-const TABS = ["play", "auto", "tank"];
+const TABS = ["play", "auto", "tank", "heroes"];
 // Tabs with their own page: the research settings don't apply there.
-const SOLO_TABS = new Set(["tank"]);
+const SOLO_TABS = new Set(["tank", "heroes"]);
 
 function setTab(tab, { focus = false } = {}) {
   activeTab = tab;
@@ -779,6 +786,7 @@ function setTab(tab, { focus = false } = {}) {
   renderSettingsNote();
   if (tab === "play") renderPlay();
   else if (tab === "tank") renderTankView();
+  else if (tab === "heroes") renderHeroesView();
   else if (result) renderChart();
 }
 
@@ -2225,6 +2233,17 @@ function renderTankView() {
     fn(tank);
     save("tank");
     renderTankView();
+  });
+}
+
+// ---------- heroes ----------
+
+function renderHeroesView() {
+  if (activeTab !== "heroes") return;
+  renderHeroes($("#heroes-root"), heroes, (fn) => {
+    fn(heroes);
+    save("heroes");
+    renderHeroesView();
   });
 }
 

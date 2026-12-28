@@ -1,7 +1,7 @@
 #!/bin/sh
-# Downloads the research and tank sources into sources/raw/ (or the folder given as
+# Downloads the research, tank and hero sources into sources/raw/ (or the folder given as
 # the first argument). Run `npm run build-data` afterwards to rebuild
-# src/research-data.js from them.
+# src/research-data.js, src/tank-data.js and src/hero-data.js from them.
 set -eu
 
 OUT="${1:-sources/raw}"
@@ -45,6 +45,26 @@ mods=$(grep -o 'tank-modifications\.[A-Za-z0-9_-]*\.js' "$OUT/wildhoggs-tank-cal
 get wildhoggs-tank-mods.js "https://wild-hoggs.com/_astro/$mods"
 tables=$(grep -o '\./module\.[A-Za-z0-9_-]*\.js' "$OUT/wildhoggs-tank-calculator.js" | head -n 1)
 get wildhoggs-tank-tables.js "https://wild-hoggs.com/_astro/${tables#./}"
+
+# wild-hoggs.com: heroes and equipment. The hero list page embeds every hero as
+# props; each hero page adds its skill list (names, unlocks, max levels). The
+# hero planner script holds the level, star and weapon stat tables, and the
+# equipment planner page names the script with the equipment tables.
+get wildhoggs-heroes.html "https://wild-hoggs.com/heroes/"
+for h in $(grep -o 'href="/heroes/[a-z_]*/"' "$OUT/wildhoggs-heroes.html" | sed 's|href="/heroes/||; s|/"||' | sort -u); do
+  get "wildhoggs-hero-$h.html" "https://wild-hoggs.com/heroes/$h/"
+done
+detail=$(grep -o '/_astro/HeroDetail\.[A-Za-z0-9_-]*\.js' "$OUT/wildhoggs-hero-mia.html" | head -n 1)
+get wildhoggs-hero-detail.js "https://wild-hoggs.com$detail"
+planner=$(grep -o 'HeroPlanner\.[A-Za-z0-9_-]*\.js' "$OUT/wildhoggs-hero-detail.js" | head -n 1)
+get wildhoggs-hero-planner.js "https://wild-hoggs.com/_astro/$planner"
+konto=$(grep -o 'heroKonto\.[A-Za-z0-9_-]*\.js' "$OUT/wildhoggs-hero-planner.js" | head -n 1)
+get wildhoggs-hero-account.js "https://wild-hoggs.com/_astro/$konto"
+exptable=$(grep -o 'hero-exp-table\.[A-Za-z0-9_-]*\.js' "$OUT/wildhoggs-hero-planner.js" | head -n 1)
+get wildhoggs-hero-exp.js "https://wild-hoggs.com/_astro/$exptable"
+equip=$(grep -o 'equipment\.[A-Za-z0-9_-]*\.js' "$OUT/wildhoggs-hero-planner.js" | head -n 1)
+get wildhoggs-equipment.js "https://wild-hoggs.com/_astro/$equip"
+get wildhoggs-equipment.html "https://wild-hoggs.com/equipment/"
 
 # gamides.com: one page per badge tree.
 for t in hero_training military_strategies alliance_recognition siege_to_seize peace_shield \

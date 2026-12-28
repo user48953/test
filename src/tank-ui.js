@@ -1,7 +1,7 @@
 // The Tank tab: vehicle level (blueprints), modifications (wrenches), the
 // blueprint discounts, and how the vehicle's look changes by level.
 
-import { el, fmt, compact } from "./dom.js";
+import { el, fmt, compact, stepper, numberField, kpi } from "./dom.js";
 import {
   TANK, MODS, MAX_LEVEL, NODES_PER_MOD, FINAL_LEVEL, FORM_STEPS, HERO_ATK, HERO_DEF, emptyTank, earnedRating, discounts,
   upgradePlan, planFor, levelWithBlueprints, nodeBlocker, finalNodeBlocker, modBlocker, nodesDone, wrenchesLeft, currentMod,
@@ -86,31 +86,6 @@ const signed = (n, unit) => `+${fmt.format(n)}${unit}`;
 const effectText = (e) => `${e.label} ${signed(e.value, e.unit)}`;
 const BP = "blueprints";
 
-function stepper(id, value, { min, max, onSet, steps = [1, 10], label }) {
-  const btn = (d) => el("button", {
-    type: "button", class: "step", id: `${id}-${d > 0 ? "p" : "m"}${Math.abs(d)}`,
-    disabled: d < 0 ? value <= min : value >= max, "aria-label": `${label} ${d > 0 ? "+" : ""}${d}`,
-    onclick: () => onSet(Math.max(min, Math.min(max, value + d))),
-  }, d > 0 ? `+${d}` : `−${-d}`);
-  return el("div", { class: "stepper-row", role: "group", "aria-label": label },
-    ...[...steps].reverse().map((s) => btn(-s)),
-    el("input", {
-      type: "number", id, class: "num-input", min, max, value, inputmode: "numeric", "aria-label": label,
-      onchange: (e) => onSet(Math.max(min, Math.min(max, Math.round(Number(e.target.value)) || 0))),
-    }),
-    ...steps.map((s) => btn(s)));
-}
-
-function numberField(id, label, value, onSet, hint) {
-  return el("label", { class: "field", for: id },
-    el("span", { class: "field-label" }, label),
-    el("input", {
-      type: "number", id, class: "num-input wide", min: 0, value: value || "", placeholder: "0", inputmode: "numeric",
-      onchange: (e) => onSet(Math.max(0, Math.round(Number(e.target.value)) || 0)),
-    }),
-    hint ? el("small", { class: "muted" }, hint) : null);
-}
-
 // ---------- the view ----------
 
 // `tank` is the saved state; `change(fn)` mutates it, saves and redraws.
@@ -182,14 +157,6 @@ function summaryPanel(tank, totals, earned, change) {
       el("button", { type: "button", class: `btn${ui.confirmReset ? " danger" : ""}`, id: "tank-reset", onclick: reset },
         ui.confirmReset ? "Click again to reset" : "Reset tank"),
       ui.message ? el("p", { class: "plan-message", role: "status" }, ui.message) : null));
-}
-
-function kpi(label, value, sub, progress) {
-  return el("div", { class: "kpi" },
-    el("span", { class: "eyebrow" }, label),
-    el("div", { class: "value" }, value),
-    progress !== undefined ? el("span", { class: "meter" }, el("i", { style: `width:${Math.round(progress * 100)}%` })) : null,
-    el("div", { class: "sub" }, sub));
 }
 
 // How the vehicle looks at each stage, and what it takes to get there.

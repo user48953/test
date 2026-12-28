@@ -37,6 +37,15 @@
   --step-2: 1.5rem;
   --step-3: clamp(2.25rem, 5vw, 3.5rem);
   --radius: 4px;
+  --fac-rose: #a8322a;
+  --fac-dawn: #8a5f06;
+  --fac-order: #2f6690;
+  --q-orange: #b8560f;
+  --q-purple: #7b4bb0;
+  --q-blue: #2f72b8;
+  --q-green: #2f7a2f;
+  --q-red: #c0392b;
+  --badge-ink: #ffffff;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -57,6 +66,15 @@
     --res-zents: #9dbbd1;
     --res-badges: #f2c94c;
     --res-badges-edge: #8a6510;
+    --fac-rose: #e0675d;
+    --fac-dawn: #e0b04a;
+    --fac-order: #6aa6d6;
+    --q-orange: #ec8a47;
+    --q-purple: #b08ae0;
+    --q-blue: #6aa6d6;
+    --q-green: #6cc46c;
+    --q-red: #f06a5d;
+    --badge-ink: #11140e;
     color-scheme: dark;
   }
 }
@@ -78,6 +96,15 @@
   --res-zents: #9dbbd1;
   --res-badges: #f2c94c;
   --res-badges-edge: #8a6510;
+  --fac-rose: #e0675d;
+  --fac-dawn: #e0b04a;
+  --fac-order: #6aa6d6;
+  --q-orange: #ec8a47;
+  --q-purple: #b08ae0;
+  --q-blue: #6aa6d6;
+  --q-green: #6cc46c;
+  --q-red: #f06a5d;
+  --badge-ink: #11140e;
   color-scheme: dark;
 }
 
@@ -189,7 +216,7 @@ button, input, select { font: inherit; color: inherit; }
   gap: 24px;
   padding-block: 24px 48px;
 }
-/* Tabs with their own page (the tank) don't use the research settings. */
+/* Tabs with their own page (tank, heroes) don't use the research settings. */
 .layout.solo > .settings { display: none; }
 @media (min-width: 960px) {
   .layout { grid-template-columns: 300px minmax(0, 1fr); align-items: start; }
@@ -428,6 +455,68 @@ abbr.est { text-decoration: none; cursor: help; color: var(--muted); margin-righ
 .node-list { margin: 6px 0 0; padding-left: 20px; font-size: var(--step--1); color: var(--muted); }
 .node-list li.on { color: var(--ink); }
 .final-nodes { margin-top: 10px; }
+
+/* Heroes */
+.f-blood-rose { --fc: var(--fac-rose); }
+.f-wings-of-dawn { --fc: var(--fac-dawn); }
+.f-guard-of-order { --fc: var(--fac-order); }
+.q-orange { --qc: var(--q-orange); }
+.q-purple { --qc: var(--q-purple); }
+.q-blue { --qc: var(--q-blue); }
+.q-green { --qc: var(--q-green); }
+.q-red { --qc: var(--q-red); }
+.hb { display: inline-grid; place-items: center; width: 44px; height: 44px; flex: none; border-radius: 50%; background: var(--fc, var(--sunken)); color: var(--badge-ink); font: 700 var(--step-0)/1 var(--font-data); box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--qc, var(--line)); }
+.hb-small { width: 30px; height: 30px; font-size: var(--step--1); box-shadow: 0 0 0 1px var(--surface), 0 0 0 3px var(--qc, var(--line)); }
+.hb-empty { background: transparent; color: var(--muted); border: 1px dashed var(--line); box-shadow: none; }
+.chip.f-blood-rose, .chip.f-wings-of-dawn, .chip.f-guard-of-order { color: var(--fc); border-color: var(--fc); background: transparent; }
+.chip.grade { color: var(--qc); border-color: var(--qc); background: transparent; }
+.hero-top { display: grid; gap: 18px; }
+.hero-lede { margin: 0; max-width: 62ch; }
+.hfield { display: grid; gap: 4px; min-width: 0; align-content: start; }
+.hfield select { height: 32px; max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: inherit; padding: 0 6px; }
+.hero-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 14px; margin-bottom: 14px; }
+.hero-search { min-width: 18ch; }
+.hero-owned-filter { padding-bottom: 6px; }
+.hero-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.hero-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.hero-row { border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); min-width: 0; }
+.hero-row.is-owned { border-left: 3px solid var(--accent); }
+.hero-toggle { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.hero-toggle:hover b { color: var(--accent); }
+.hero-name { display: grid; gap: 2px; min-width: 0; }
+.hero-name small { font-size: var(--step--1); }
+.hero-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.hero-now { display: grid; justify-items: end; gap: 2px; font-family: var(--font-data); font-size: var(--step--1); text-align: right; }
+.hero-row.is-open .tree-chev { transform: rotate(180deg); }
+.hero-detail { display: grid; gap: 16px; padding: 4px 12px 14px; }
+.hero-detail h3 { margin: 0 0 6px; font-family: var(--font-display); text-transform: uppercase; font-size: var(--step-1); }
+.hero-detail-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.hero-place { margin: 0; font-size: var(--step--1); }
+.hero-stats .table-scroll { overflow-x: auto; }
+.hero-stats td.num, .hero-stats th.num { text-align: right; font-family: var(--font-data); }
+.small-note { margin: 6px 0 0; font-size: var(--step--1); }
+.cost-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 0; font-size: var(--step--1); }
+.cost-list dt { font-weight: 600; }
+.cost-list dd { margin: 0; font-family: var(--font-data); overflow-wrap: anywhere; }
+.hero-skills ul { margin: 0; padding-left: 18px; font-size: var(--step--1); display: grid; gap: 2px; }
+.gear-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px; }
+.gear-slot { display: grid; gap: 8px; align-content: start; padding: 10px 12px; border: 1px solid var(--line); border-top: 3px solid var(--qc, var(--line)); border-radius: var(--radius); background: var(--surface); min-width: 0; }
+.gear-slot.is-empty { border-top-style: dashed; }
+.gear-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 10px; }
+.gear-head h3 { margin: 0; }
+.gear-name { font-size: var(--step--1); color: var(--qc, var(--muted)); font-weight: 600; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 12px; margin-top: 14px; align-items: start; }
+.form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr)); gap: 8px; }
+.form-slot { display: grid; gap: 4px; min-width: 0; }
+.form-pick { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.form-pick select { flex: 1; min-width: 0; height: 32px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 0 4px; }
+.form-notes { margin: 0; padding-left: 18px; font-size: var(--step--1); display: grid; gap: 2px; }
+.guide-list { margin: 0; padding-left: 18px; display: grid; gap: 6px; max-width: 80ch; }
+@media (max-width: 520px) {
+  .hero-toggle { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .hero-now { grid-column: 2 / -1; justify-items: start; text-align: left; }
+  .hero-toggle .tree-chev { grid-row: 1; grid-column: 3; }
+}
 
 /* Tree map (both modes) */
 .trees { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 14px; align-items: start; }
@@ -716,7 +805,7 @@ footer p { max-width: 75ch; margin: 0; }
     <div>
       <div class="eyebrow">Laboratory planner</div>
       <h1>Last Z <span>Research</span> Simulator</h1>
-      <p class="lede">Plan or simulate how your Laboratory works through every research tree, with the research, costs and bonuses published by Last Z community sites. Change your income, speedups and research order and see how many days each tree takes, and plan your tank's blueprints, wrenches and forms.</p>
+      <p class="lede">Plan or simulate how your Laboratory works through every research tree, with the research, costs and bonuses published by Last Z community sites. Change your income, speedups and research order and see how many days each tree takes. Plan your tank's blueprints, wrenches and forms, and your heroes' stats, gear and formations.</p>
     </div>
     <div class="top-side">
       <div class="stamp">Timers estimated · tune in the settings</div>
@@ -745,10 +834,17 @@ footer p { max-width: 75ch; margin: 0; }
       <button type="button" role="tab" id="tab-tank" aria-controls="view-tank" aria-selected="false" tabindex="-1">
         <b>Tank</b><small>Blueprints, wrenches and forms</small>
       </button>
+      <button type="button" role="tab" id="tab-heroes" aria-controls="view-heroes" aria-selected="false" tabindex="-1">
+        <b>Heroes</b><small>Stats, gear and formations</small>
+      </button>
     </div>
 
     <div class="view" id="view-tank" role="tabpanel" aria-labelledby="tab-tank" hidden>
       <div class="view" id="tank-root"></div>
+    </div>
+
+    <div class="view" id="view-heroes" role="tabpanel" aria-labelledby="tab-heroes" hidden>
+      <div class="view" id="heroes-root"></div>
     </div>
 
     <div class="view" id="view-auto" role="tabpanel" aria-labelledby="tab-auto">
