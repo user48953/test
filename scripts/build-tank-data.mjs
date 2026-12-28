@@ -3,10 +3,14 @@
 // by scripts/fetch-sources.sh:
 //
 //   wildhoggs-tank.html          names: modifications, blueprint nodes, ratings, bonuses
-//   wildhoggs-tank-mods.js       the 49 modifications: vehicle level, sub-levels, wrenches
+//   wildhoggs-tank-mods.js       the 49 modifications: vehicle level, sub-levels, wrenches;
+//                                the tactical plugins: power, hero and troop bonuses, costs
 //   wildhoggs-tank-tables.js     upgrade EXP and blueprints per level, ratings, power,
-//                                hero bonuses, blueprint nodes and the vehicle's forms
+//                                hero bonuses, blueprint nodes, the vehicle's forms and
+//                                the exterior modules
 //   art/tank/1-5.webp            the game's picture of each form, copied to assets/tank/
+//   art/modules, art/plugins     the game's pictures of each exterior module (in each of
+//                                its colors), each tactical plugin and each faction badge
 //
 // ztools.co.uk and lastz.gg publish the same 49 modifications; their wrench total
 // (70,700) is checked below. Nothing from the sources is executed: the JS files are
@@ -56,6 +60,14 @@ const BLUEPRINTS = assigned(tables, up.plan);
 const UP_POWER = assigned(tables, up.power);
 const RATINGS = assigned(tables, up.raenge);
 const RATING_EXP = assigned(tables, up.bewertung);
+// Exterior modules: six slots of 15 levels each.
+const SLOTS = assigned(tables, refs(tables, ["plaetze"]).plaetze);
+// Tactical plugins: stats per kind and grade, upgrade costs per grade, and the
+// resonance bonus by the lowest star count of a formation's four orange plugins.
+const chip = refs(modsSrc, ["attr", "kosten", "namen", "resonanz"]);
+const CHIP = assigned(modsSrc, chip.attr);
+const CHIP_COST = assigned(modsSrc, chip.kosten);
+const RESONANCE = assigned(modsSrc, chip.resonanz);
 
 // Mia's Expert Modifier skill: EXP % by skill level, plus a bonus by her stars.
 const skill = /([\w$]+)=\[([\d.,]+)\],[\w$]+=\1\.length,([\w$]+)=\[([\d.,]+)\];function/.exec(tables) || fail("skill table not found");
@@ -83,13 +95,49 @@ for (const [name, table] of [["bonus", BONUS], ["power", UP_POWER], ["EXP per up
 }
 if (FORMS.length !== formNames.length) fail("form names don't match the forms");
 
+const MODULE_COLORS = ["blue", "purple", "orange", "red"];
+const SLOT_KEYS = Object.keys(SLOTS).sort((a, b) => a - b);
+if (SLOT_KEYS.join() !== "1,2,3,4,5,6") fail(`exterior module slots ${SLOT_KEYS}`);
+for (const k of SLOT_KEYS) {
+  const s = SLOTS[k];
+  if (s.stufen.length !== 15) fail(`module ${k}: ${s.stufen.length} levels, not 15`);
+  for (const l of s.stufen) {
+    if (!MODULE_COLORS.includes(l.farbe)) fail(`module ${k}: color ${l.farbe}`);
+    if (l.werte.length > s.effekte.length) fail(`module ${k}: more values than effects`);
+    for (const e of Object.keys(l.gemein ?? {})) if (!s.effekte.includes(Number(e))) fail(`module ${k}: effect ${e} isn't one of its own`);
+    if (l.selten && !s.effekte.includes(l.selten.effekt)) fail(`module ${k}: step effect ${l.selten.effekt} isn't one of its own`);
+    if (l.selten && !l.gemein) fail(`module ${k}: steps without per-% bonuses`);
+  }
+}
+const GRADES = [2, 3, 4, 5];
+const KINDS = [1, 2, 3, 4];
+for (const q of GRADES) {
+  for (const k of KINDS) {
+    const a = CHIP[`${k}-${q}`] ?? fail(`no plugin ${k}-${q}`);
+    if (a.held.length !== a.power.length) fail(`plugin ${k}-${q}: hero bonus and power differ in length`);
+    if (a.truppe && a.truppeWerte.length !== a.power.length) fail(`plugin ${k}-${q}: troop bonus and power differ in length`);
+  }
+  const stars = Math.floor((CHIP[`1-${q}`].power.length - 1) / 8);
+  if (CHIP_COST[q].length < stars * 8) fail(`plugin grade ${q}: costs cover ${CHIP_COST[q].length} steps, not ${stars * 8}`);
+  for (const [, , mat] of CHIP_COST[q]) if (mat && mat !== 230114 && mat !== 230115) fail(`plugin grade ${q}: unknown material ${mat}`);
+}
+
 // ---------- output ----------
 
+const siege = (label) => label.replace("Troop ATK in Siege Attacks", "Troop ATK in Siege Assaults").replace("Troop DEF in Siege Attacks", "Troop DEF in Siege Assaults");
 const effect = (id, value) => ({
-  label: t(`tank.eff.${id}`).replace("Troop ATK in Siege Attacks", "Troop ATK in Siege Assaults").replace("Troop DEF in Siege Attacks", "Troop DEF in Siege Assaults"),
+  label: siege(t(`tank.eff.${id}`)),
   value,
   unit: KIND[String(id)] === "flat" ? "" : "%",
 });
+// Exterior module and plugin troop effects, named as the page's module tab names them.
+const troopEffect = (id) => ({ label: siege(text[`tank.mod.eff${id}`] ?? t(`tank.eff.${id}`)), unit: KIND[String(id)] === "flat" ? "" : "%" });
+// "EM ShieldⅠ- Blood Rose" → "EM Shield Ⅰ"; the faction is shown on its own.
+const chipName = (fr, q, k) => t(`tank.chip.n${fr * 1e5 + (q - 1) * 1e4 + k * 100}`).replace(/\s*-\s*[^-]+$/, "").replace(/\s*([ⅠⅡⅢⅣ])\s*$/, " $1").trim();
+for (const q of GRADES) for (const k of KINDS) for (const fr of [2, 3]) {
+  if (chipName(fr, q, k) !== chipName(1, q, k)) fail(`plugin ${k}-${q} is named differently for faction ${fr}`);
+}
+const art = (folder, file, dest) => copyWebp(join(RAW, "art", folder, file), ROOT, dest);
 const node = ([id, value, blueprints, power, rating, part, , level]) => ({
   part: t(`tank.small.${part}`), level, blueprints, power, rating, effect: effect(id, value),
 });
@@ -134,6 +182,58 @@ const data = {
   // Blueprint nodes after the last modification.
   finalNodes: NODES.danachListe.map(node),
   startPower: NODES.start.power,
+  // Exterior modules: six slots, levels 1-15. Each level's look (color), power and
+  // troop bonuses (`values`, in the order of `effects`). `exp` is the EXP to the next
+  // level and `feed` the EXP a module of this level gives when fed to another. From
+  // the orange levels on, EXP toward the next level adds `perPct` and `pctPower` per
+  // percent, and `steps` add more at 25, 50, 75 and 100 percent.
+  exterior: SLOT_KEYS.map((key) => {
+    const s = SLOTS[key];
+    return {
+      name: t(`tank.mod.slot${key}`).replace("Lv.{0} ", ""),
+      effects: s.effekte.map(troopEffect),
+      images: Object.fromEntries(MODULE_COLORS.map((c) => [c, art("modules", `${s.bild}-${c}.webp`, `assets/tank/modules/${s.bild}-${c}.webp`)])),
+      levels: s.stufen.map((l) => ({
+        color: l.farbe,
+        power: l.power,
+        values: l.werte,
+        exp: l.pool,
+        feed: l.wert,
+        ...(l.gemein ? { perPct: s.effekte.map((id) => l.gemein[String(id)] ?? 0), pctPower: l.gemeinPower ?? 0 } : {}),
+        ...(l.selten ? { steps: { effect: s.effekte.indexOf(l.selten.effekt), at: l.selten.stufen, values: l.selten.werte, power: l.selten.power } } : {}),
+      })),
+    };
+  }),
+  // Tactical plugins: up to four formations, each set to a faction, with four
+  // plugin kinds. Kinds 1-2 give the faction's heroes ATK, kinds 3-4 DEF, in that
+  // formation only. A plugin's stats are indexed by stars × 8 + step. Orange plugins
+  // also give a troop bonus; four orange plugins in a formation give resonance:
+  // ATK and DEF for all heroes, by the lowest star count of the four.
+  plugins: {
+    formations: 4,
+    factions: [1, 2, 3].map((fr) => ({ name: t(`tank.chip.camp${fr}`), image: art("plugins", `camp-${fr}.webp`, `assets/tank/plugins/camp-${fr}.webp`) })),
+    kinds: KINDS.map((k) => ({ name: chipName(1, 2, k).replace(/ [ⅠⅡⅢⅣ]$/, ""), stat: k <= 2 ? "ATK" : "DEF" })),
+    grades: GRADES.map((q) => ({
+      grade: q,
+      color: { 2: "green", 3: "blue", 4: "purple", 5: "orange" }[q],
+      numeral: { 2: "I", 3: "II", 4: "III", 5: "IV" }[q],
+      maxStars: Math.floor((CHIP[`1-${q}`].power.length - 1) / 8),
+      // Per step from stars × 8 + step: [EXP, copies of the same plugin, material, amount].
+      costs: CHIP_COST[q].map(([exp, dupes, mat, amount]) => [exp, dupes, mat ? (mat === 230115 ? "advanced" : "common") : "", amount]),
+      plugins: KINDS.map((k) => {
+        const a = CHIP[`${k}-${q}`];
+        return {
+          name: chipName(1, q, k),
+          image: art("plugins", `${a.bild}.webp`, `assets/tank/plugins/${a.bild}.webp`),
+          power: a.power,
+          hero: a.held,
+          ...(a.truppe ? { troop: { ...troopEffect(a.truppe), values: a.truppeWerte } } : {}),
+        };
+      }),
+    })),
+    materials: { common: t("tank.chip.mat4"), advanced: t("tank.chip.mat5") },
+    resonance: RESONANCE, // by the lowest star count, 0-10
+  },
   totals: { wrenches: WRENCH_TOTAL },
 };
 const nodeBlueprints = [...data.mods.flatMap((m) => m.nodes), ...data.finalNodes].reduce((s, x) => s + x.blueprints, 0);
@@ -147,7 +247,8 @@ const body = [
   "// The tank (Mod Vehicle) from wild-hoggs.com: vehicle levels bought with",
   "// Modification Blueprints, the 49 modifications bought with Golden Wrenches,",
   "// the blueprint nodes between them, the Modification Rating's blueprint",
-  "// discounts and EXP bonuses, and the levels where the vehicle changes form.",
+  "// discounts and EXP bonuses, the levels where the vehicle changes form, the",
+  "// exterior modules and the tactical plugins.",
   "",
   `export const TANK_SOURCE = ${JSON.stringify({ name: "wild-hoggs.com", url: "https://wild-hoggs.com/tools/tank/" })};`,
   "",
@@ -156,5 +257,6 @@ const body = [
 ].join("\n");
 writeFileSync(OUT, body);
 console.log(`vehicle levels 0-${LEVELS}, ${data.mods.length} modifications, ${WRENCH_TOTAL} wrenches, ${nodeBlueprints} blueprints in nodes`);
+console.log(`exterior modules: ${data.exterior.map((m) => m.name).join(", ")}; plugins: ${data.plugins.kinds.map((k) => k.name).join(", ")}`);
 console.log(`forms: ${data.forms.map((f) => `${f.name}${f.mod != null ? ` (Lv ${data.mods[f.mod].level} ${data.mods[f.mod].name} ${f.sub})` : ""}`).join(", ")}`);
 console.log(`wrote ${OUT}`);

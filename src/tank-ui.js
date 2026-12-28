@@ -1,11 +1,13 @@
 // The Tank tab: vehicle level (blueprints), modifications (wrenches), the
-// blueprint discounts, and how the vehicle's look changes by level.
+// blueprint discounts, how the vehicle's look changes by level, the exterior
+// modules and the tactical plugins.
 
 import { el, fmt, compact, stepper, numberField, kpi } from "./dom.js";
 import {
   TANK, MODS, MAX_LEVEL, NODES_PER_MOD, FINAL_LEVEL, FORM_STEPS, HERO_ATK, HERO_DEF, emptyTank, earnedRating, discounts,
   upgradePlan, planFor, levelWithBlueprints, nodeBlocker, finalNodeBlocker, modBlocker, nodesDone, wrenchesLeft, currentMod,
-  spendWrenches, tankTotals,
+  spendWrenches, tankTotals, EXTERIOR, MODULE_MAX, PLUGINS, pluginGrade, modulePct, moduleStats, moduleExp, moduleFeed,
+  pluginStats, pluginTarget, pluginCost,
 } from "./tank.js";
 
 // ---------- the vehicle ----------
@@ -65,13 +67,15 @@ const GROUPS = (() => {
 
 // ---------- view state (not saved) ----------
 
-const ui = { open: null, confirmReset: false, confirmTimer: null, message: "" };
+const ui = { open: null, confirmReset: false, confirmTimer: null, message: "", formation: 0 };
 
 // ---------- small controls ----------
 
 const signed = (n, unit) => `+${fmt.format(n)}${unit}`;
 const effectText = (e) => `${e.label} ${signed(e.value, e.unit)}`;
 const BP = "blueprints";
+const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
+const ROMAN = ["I", "II", "III", "IV"];
 
 // ---------- the view ----------
 
@@ -86,6 +90,8 @@ export function renderTank(root, tank, change) {
     formsPanel(tank, totals),
     upgradePanel(tank, d, earned, change),
     modifyPanel(tank, change),
+    exteriorPanel(tank, totals, change),
+    pluginsPanel(tank, totals, change),
     bonusPanel(totals),
   );
   if (focusId) document.getElementById(focusId)?.focus();
@@ -107,7 +113,7 @@ function summaryPanel(tank, totals, earned, change) {
     change((t) => {
       const keep = { skill: t.skill, license: t.license, rating: t.rating, stock: t.stock };
       Object.assign(t, emptyTank(), keep);
-      ui.message = "Tank reset to level 0. Your discounts and stock are kept.";
+      ui.message = "Tank reset: level 0, no modifications, modules or plugins. Your discounts and stock are kept.";
     });
   };
   return el("section", { class: "panel tank-top" },
@@ -124,9 +130,9 @@ function summaryPanel(tank, totals, earned, change) {
       stepper("tank-level", tank.level, { min: 0, max: MAX_LEVEL, label: "Vehicle level", onSet: (v) => change((t) => (t.level = v)) }),
       highest > tank.level ? el("p", { class: "warn-note" }, `Your modifications need at least Lv ${highest}.`) : null),
     el("div", { class: "kpis tank-kpis" },
-      kpi("Vehicle power", compact(totals.power), `${compact(totals.upgradePower)} level · ${compact(totals.modPower)} mods · ${compact(totals.nodePower)} nodes`),
-      kpi(HERO_ATK, signed(totals.hero[HERO_ATK], ""), "each hero"),
-      kpi(HERO_DEF, signed(totals.hero[HERO_DEF], ""), "each hero"),
+      kpi("Vehicle power", compact(totals.power), `${compact(totals.upgradePower)} level · ${compact(totals.modPower + totals.nodePower)} mods & nodes · ${compact(totals.exteriorPower)} modules · ${compact(totals.pluginPower)} plugins`),
+      kpi(HERO_ATK, signed(totals.hero[HERO_ATK], ""), totals.resonance ? `each hero, with +${fmt.format(totals.resonance)} plugin resonance` : "each hero"),
+      kpi(HERO_DEF, signed(totals.hero[HERO_DEF], ""), totals.resonance ? `each hero, with +${fmt.format(totals.resonance)} plugin resonance` : "each hero"),
       kpi("Modification Rating", rating.name, earned.toNext ? `${fmt.format(earned.toNext)} rating EXP to the next` : "Top rating", earned.progress),
       kpi("Wrenches", `${fmt.format(totals.wrenchesSpent)} spent`, `${fmt.format(totals.wrenchesLeft)} to finish`),
       kpi("Node blueprints", `${compact(totals.nodeBlueprints)} spent`, `${compact(totals.nodeBlueprintsLeft)} to finish`)),
@@ -138,7 +144,10 @@ function summaryPanel(tank, totals, earned, change) {
           t.subs = MODS.map((m) => m.subLevels);
           t.nodes = MODS.map(() => NODES_PER_MOD);
           t.finalNodes = TANK.finalNodes.length;
-          ui.message = "Everything maxed: vehicle Lv 350 and all 49 modifications.";
+          t.exterior = EXTERIOR.map(() => ({ level: MODULE_MAX, pct: 0, target: null }));
+          const top = pluginGrade(5);
+          t.plugins.forEach((f) => (f.slots = PLUGINS.kinds.map(() => ({ grade: top.grade, stars: top.maxStars, step: 0, target: null }))));
+          ui.message = `Everything maxed: vehicle Lv ${MAX_LEVEL}, all ${MODS.length} modifications, every module at Lv ${MODULE_MAX} and every plugin orange at ${top.maxStars}★.`;
         }),
       }, "Max everything"),
       el("button", { type: "button", class: `btn${ui.confirmReset ? " danger" : ""}`, id: "tank-reset", onclick: reset },
@@ -362,13 +371,164 @@ function finalNodesRow(tank, change) {
         why && why !== "done" ? el("small", { class: "muted" }, `Needs: ${why}`) : null)));
 }
 
+// ---------- exterior modules ----------
+
+function exteriorPanel(tank, totals, change) {
+  const left = EXTERIOR.reduce((sum, _, i) => sum + moduleExp(i, tank.exterior[i], Math.max(tank.exterior[i].target ?? MODULE_MAX, tank.exterior[i].level)), 0);
+  return el("section", { class: "panel" },
+    el("div", { class: "panel-head" },
+      el("h2", {}, "Exterior modules"),
+      el("p", { class: "panel-sub" }, `Six module slots, Lv 1–${MODULE_MAX}. Up to Lv 7 you merge two equal modules; from Lv 8 you feed modules of the same slot, and that EXP adds bonuses before the next level. Modules give power and troop bonuses, no hero bonus.`)),
+    el("div", { class: "module-grid" }, ...EXTERIOR.map((_, i) => moduleCard(tank, i, change))),
+    el("p", { class: "tank-sum" }, `All six: `, el("b", {}, `${compact(totals.exteriorPower)} power`),
+      left ? `, ${fmt.format(left)} EXP to their targets.` : ", all at their targets."));
+}
+
+function moduleCard(tank, i, change) {
+  const slot = EXTERIOR[i];
+  const m = tank.exterior[i];
+  const st = moduleStats(i, m);
+  const L = m.level ? slot.levels[m.level - 1] : null;
+  const pctOn = Boolean(L?.perPct) && m.level < MODULE_MAX;
+  const target = Math.max(m.target ?? MODULE_MAX, m.level);
+  const exp = moduleExp(i, m, target);
+  const feed = moduleFeed(i, m, target);
+  const set = (fn) => change((t) => fn(t.exterior[i]));
+  return el("article", { class: `part-card q-${st?.color ?? "none"}` },
+    el("div", { class: "part-head" },
+      el("span", { class: `part-icon${st ? "" : " is-empty"}` },
+        el("img", { src: st ? st.image : slot.images.blue, alt: "", loading: "lazy", decoding: "async", width: 96, height: 96 })),
+      el("div", { class: "part-title" },
+        el("div", { class: "mod-name" }, slot.name),
+        el("div", { class: "muted" }, st ? `Lv ${m.level} · ${cap(st.color)} · ${compact(st.power)} power` : "Not built"))),
+    el("div", { class: "part-ctl" },
+      el("span", { class: "eyebrow" }, "Level"),
+      stepper(`ext-lv-${i}`, m.level, { min: 0, max: MODULE_MAX, steps: [1], label: `${slot.name} level`, onSet: (v) => set((x) => { x.level = v; x.pct = 0; }) })),
+    pctOn
+      ? el("div", { class: "part-ctl" },
+        el("span", { class: "eyebrow" }, "EXP toward next level"),
+        stepper(`ext-pct-${i}`, modulePct(i, m), { min: 0, max: 99, steps: [1, 10], label: `${slot.name} EXP percent`, onSet: (v) => set((x) => (x.pct = v)) }),
+        el("small", { class: "muted" }, `% of ${fmt.format(L.exp)} EXP. Extra ${slot.effects[L.steps.effect].label} at ${L.steps.at.filter((a) => a < 100).join(", ")}%.`))
+      : null,
+    st ? el("ul", { class: "part-bonus" }, ...st.effects.map((e) => el("li", {}, effectText(e)))) : null,
+    el("div", { class: "part-ctl" },
+      el("span", { class: "eyebrow" }, "Target level"),
+      stepper(`ext-tg-${i}`, target, { min: m.level, max: MODULE_MAX, steps: [1], label: `${slot.name} target level`, onSet: (v) => set((x) => (x.target = v)) })),
+    exp
+      ? el("p", { class: "part-need" }, el("b", {}, `${fmt.format(exp)} EXP`), ` to Lv ${target}`,
+        feed.length ? el("small", { class: "muted" }, `Or feed one of: ${feed.slice(-3).map((f) => `${fmt.format(f.count)} × Lv ${f.level}`).join(" · ")}`) : null)
+      : el("p", { class: "part-need muted" }, m.level >= MODULE_MAX ? "Maxed" : "At target"));
+}
+
+// ---------- tactical plugins ----------
+
+function pluginsPanel(tank, totals, change) {
+  const n = Math.min(ui.formation, tank.plugins.length - 1);
+  const f = tank.plugins[n];
+  const ft = totals.plugins.formations[n];
+  const faction = PLUGINS.factions[f.faction];
+  const cost = { exp: 0, dupes: 0, materials: {} };
+  for (const p of f.slots) {
+    if (!p) continue;
+    const c = pluginCost(p);
+    cost.exp += c.exp;
+    cost.dupes += c.dupes;
+    for (const [k, v] of Object.entries(c.materials)) cost.materials[k] = (cost.materials[k] ?? 0) + v;
+  }
+  const mats = Object.entries(cost.materials).map(([k, v]) => `${fmt.format(v)} × ${PLUGINS.materials[k]}`);
+  return el("section", { class: "panel" },
+    el("div", { class: "panel-head" },
+      el("h2", {}, "Tactical plugins"),
+      el("p", { class: "panel-sub" }, "Each formation takes four plugins for one faction. A plugin gives that faction's heroes ATK or DEF in its own formation; orange plugins add a troop bonus. Four orange plugins unlock resonance: ATK and DEF for all heroes, by the lowest star count.")),
+    el("div", { class: "plugin-bar" },
+      el("div", { class: "seg", role: "group", "aria-label": "Formation" },
+        ...tank.plugins.map((x, k) => el("button", {
+          type: "button", id: `plug-f-${k}`, "aria-pressed": String(k === n),
+          onclick: () => change(() => (ui.formation = k)),
+        }, `Formation ${ROMAN[k]}`, totals.plugins.formations[k].used ? el("small", { class: "muted" }, ` · ${compact(totals.plugins.formations[k].power)}`) : null))),
+      el("div", { class: "seg", role: "group", "aria-label": `Formation ${ROMAN[n]} faction` },
+        ...PLUGINS.factions.map((fa, k) => el("button", {
+          type: "button", id: `plug-fa-${k}`, class: "faction-btn", "aria-pressed": String(f.faction === k),
+          onclick: () => change((t) => (t.plugins[n].faction = k)),
+        }, el("img", { src: fa.image, alt: "", width: 22, height: 22 }), fa.name)))),
+    el("div", { class: "module-grid" }, ...PLUGINS.kinds.map((_, k) => pluginCard(tank, n, k, faction, change))),
+    el("div", { class: "tank-box plugin-sum" },
+      el("h3", {}, `Formation ${ROMAN[n]} · ${faction.name}`),
+      el("div", { class: "bonuses" },
+        el("span", { class: "bonus" }, `${compact(ft.power)} power`),
+        el("span", { class: "bonus" }, `${faction.name} heroes' ATK +${fmt.format(ft.hero.ATK)}`),
+        el("span", { class: "bonus" }, `${faction.name} heroes' DEF +${fmt.format(ft.hero.DEF)}`),
+        ...ft.troops.map((e) => el("span", { class: "bonus" }, effectText(e)))),
+      ft.resonance == null
+        ? el("p", { class: "tank-sum" }, el("b", {}, "Resonance: "), "off. It needs all four plugins orange.")
+        : el("p", { class: "tank-sum" }, el("b", {}, `Resonance ${ft.resonance}★: `), `all heroes' ATK and DEF +${fmt.format(ft.resonanceBonus)}.`),
+      cost.exp || cost.dupes || mats.length
+        ? el("p", { class: "tank-sum" }, el("b", {}, "To the targets: "), [`${fmt.format(cost.exp)} EXP`, cost.dupes ? `${fmt.format(cost.dupes)} copies of the same plugins` : null, ...mats].filter(Boolean).join(" · "), ".")
+        : null,
+      el("p", { class: "muted small-note" }, `Hero bonuses count for this formation's heroes only. Resonance from all four formations is added up in the tank totals, as wild-hoggs.com does; whether the game stacks them is not confirmed.`)));
+}
+
+function pluginCard(tank, n, k, faction, change) {
+  const kind = PLUGINS.kinds[k];
+  const p = tank.plugins[n].slots[k];
+  const g = p ? pluginGrade(p.grade) : null;
+  const st = pluginStats(k, p);
+  const id = `plug-${n}-${k}`;
+  const set = (fn) => change((t) => fn(t.plugins[n].slots));
+  const grade = el("select", {
+    id: `${id}-grade`, "aria-label": `${kind.name} grade`,
+    onchange: (e) => set((slots) => {
+      const v = Number(e.target.value);
+      slots[k] = v ? { grade: v, stars: 0, step: 0, target: null } : null;
+    }),
+  },
+  el("option", { value: 0 }, "No plugin"),
+  ...PLUGINS.grades.map((x) => el("option", { value: x.grade }, `${x.numeral} · ${cap(x.color)}${x.maxStars ? ` (up to ${x.maxStars}★)` : ""}`)));
+  grade.value = String(p?.grade ?? 0);
+  const target = p ? pluginTarget(p) : 0;
+  const cost = p ? pluginCost(p, target) : null;
+  const mats = cost ? Object.entries(cost.materials).map(([m, v]) => `${fmt.format(v)} × ${PLUGINS.materials[m]}`) : [];
+  return el("article", { class: `part-card q-${g?.color ?? "none"}` },
+    el("div", { class: "part-head" },
+      el("span", { class: `part-icon${p ? "" : " is-empty"}` },
+        p ? el("img", { src: st.image, alt: "", loading: "lazy", decoding: "async", width: 96, height: 96 }) : "+"),
+      el("div", { class: "part-title" },
+        el("div", { class: "mod-name" }, p ? st.name : kind.name),
+        el("div", { class: "muted" }, p ? `${cap(g.color)}${g.maxStars ? ` · ${p.stars}★${p.stars >= g.maxStars ? " max" : p.step ? ` + ${p.step}/8` : ""}` : ""} · ${compact(st.power)} power` : `Gives ${kind.stat}`))),
+    el("label", { class: "hfield", for: `${id}-grade` }, el("span", { class: "eyebrow" }, "Grade"), grade),
+    p && g.maxStars
+      ? [
+        el("div", { class: "part-ctl" },
+          el("span", { class: "eyebrow" }, "Stars"),
+          stepper(`${id}-stars`, p.stars, { min: 0, max: g.maxStars, steps: [1], label: `${st.name} stars`, onSet: (v) => set((slots) => { slots[k].stars = v; if (v >= g.maxStars) slots[k].step = 0; }) })),
+        p.stars < g.maxStars
+          ? el("div", { class: "part-ctl" },
+            el("span", { class: "eyebrow" }, `Step toward ${p.stars + 1}★`),
+            stepper(`${id}-step`, p.step, { min: 0, max: 7, steps: [1], label: `${st.name} step`, onSet: (v) => set((slots) => (slots[k].step = v)) }))
+          : null,
+      ]
+      : null,
+    st ? el("ul", { class: "part-bonus" },
+      el("li", {}, `${faction.name} heroes' ${st.stat} +${fmt.format(st.hero)}`),
+      st.troop ? el("li", {}, effectText(st.troop)) : null) : null,
+    p && g.maxStars
+      ? el("div", { class: "part-ctl" },
+        el("span", { class: "eyebrow" }, "Target stars"),
+        stepper(`${id}-target`, target, { min: Math.min(g.maxStars, p.stars + (p.step > 0 ? 1 : 0)), max: g.maxStars, steps: [1], label: `${st.name} target stars`, onSet: (v) => set((slots) => (slots[k].target = v)) }))
+      : null,
+    cost && (cost.exp || cost.dupes || mats.length)
+      ? el("p", { class: "part-need" }, el("b", {}, `${fmt.format(cost.exp)} EXP`), ` to ${target}★`,
+        el("small", { class: "muted" }, [cost.dupes ? `${fmt.format(cost.dupes)} copies of this plugin` : null, ...mats].filter(Boolean).join(" · ") || null))
+      : p ? el("p", { class: "part-need muted" }, g.maxStars ? (p.stars >= g.maxStars ? "Maxed" : "At target") : "Green plugins don't take stars.") : null);
+}
+
 // ---------- bonuses ----------
 
 function bonusPanel(totals) {
   return el("section", { class: "panel" },
     el("div", { class: "panel-head" },
       el("h2", {}, "Tank bonuses"),
-      el("p", { class: "panel-sub" }, "Everything your vehicle level, modifications and blueprint nodes give now.")),
+      el("p", { class: "panel-sub" }, "Everything your vehicle level, modifications, blueprint nodes and exterior modules give now, plus plugin resonance. Each plugin's own hero and troop bonuses are under its formation above.")),
     el("div", { class: "bonuses" },
       el("span", { class: "bonus" }, `${HERO_ATK} +${fmt.format(totals.hero[HERO_ATK])}`),
       el("span", { class: "bonus" }, `${HERO_DEF} +${fmt.format(totals.hero[HERO_DEF])}`),

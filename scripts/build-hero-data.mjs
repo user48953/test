@@ -4,17 +4,18 @@
 //
 //   wildhoggs-heroes.html        every hero: grade, faction, role, title
 //   wildhoggs-hero-<id>.html     one per hero: troop type, skill names and unlocks,
-//                                exclusive weapon and awakening names
+//                                exclusive weapon, awakening and outfit names
 //   wildhoggs-hero-planner.js    ATK, DEF and troop capacity by level and stars,
 //                                per-hero factors and weapon stats, upgrade costs
-//   wildhoggs-hero-account.js    power: skill curves, passives, weapon power
+//   wildhoggs-hero-account.js    power: skill curves, passives, weapon power, outfits
 //   wildhoggs-hero-exp.js        EXP per hero level
 //   wildhoggs-equipment.js       equipment stats per level, enhance, promote, forge
 //   wildhoggs-equipment.html     equipment, slot, quality and material names
-//   art/heroes/, art/equipment/  the game's hero portraits and equipment icons, copied
-//                                to assets/heroes/ and assets/equipment/
+//   art/heroes/, art/equipment/, the game's hero portraits, equipment icons and outfit
+//   art/outfits/                 pictures, copied to assets/heroes/, assets/equipment/
+//                                and assets/outfits/
 //
-// Only numbers, short names (heroes, skills, items, materials) and the game's
+// Only numbers, short names (heroes, skills, items, materials, outfits) and the game's
 // pictures are kept: no skill descriptions or site text. Nothing from the sources
 // is executed.
 //
@@ -117,6 +118,21 @@ const heroes = LIST.map((h) => {
   const weapon = f.wp ? { name: text.weapon || "Exclusive weapon", stats: f.wp, power: p.waffe || fail(`${h.id}: no weapon power`) } : null;
   if (weapon && weapon.stats.length !== weapon.power.length) fail(`${h.id}: weapon stats and power differ in length`);
   if (!!weapon !== !!grid.texts[h.id]?.waffe) fail(`${h.id}: weapon flag differs between pages`);
+  // Outfits: each adds power, and hero ATK of power ÷ the ATK/DEF power factor.
+  const outfitNames = new Map(text.skins ?? []);
+  const outfits = (p.skins ?? []).map((o) => {
+    const atk = o.p / POWER_ATKDEF;
+    if (!Number.isInteger(atk)) fail(`${h.id}: outfit ${o.id} power ${o.p} isn't a whole ATK`);
+    return {
+      id: o.id,
+      name: outfitNames.get(o.id) ?? fail(`${h.id}: no name for outfit ${o.id}`),
+      power: o.p,
+      atk,
+      ...(o.ab != null ? { fromStep: o.ab } : {}), // comes with the hero's stars instead of being bought
+      image: copyWebp(join(RAW, "art/outfits", `${o.id}.webp`), ROOT, `assets/outfits/${o.id}.webp`),
+    };
+  });
+  if (outfitNames.size !== outfits.length) fail(`${h.id}: ${outfitNames.size} outfit names for ${outfits.length} outfits`);
 
   return {
     id: h.id,
@@ -137,6 +153,7 @@ const heroes = LIST.map((h) => {
     passive: { level: p.passivAb[0], step: p.passivAb[1], power: p.passiv },
     weapon,
     awaken: text.awaken ? { name: text.awaken, season: text.awakenAt?.[0] ?? null, day: text.awakenAt?.[1] ?? null } : null,
+    outfits,
     image: copyWebp(join(RAW, "art/heroes", `${h.id}.webp`), ROOT, `assets/heroes/${h.id}.webp`),
     thumb: copyWebp(join(RAW, "art/heroes", `${h.id}-small.webp`), ROOT, `assets/heroes/${h.id}-small.webp`),
   };
@@ -222,7 +239,7 @@ const HERO_DATA = {
 const source = {
   site: "wild-hoggs.com",
   pages: ["https://wild-hoggs.com/heroes/", "https://wild-hoggs.com/equipment/"],
-  note: "Numbers, short names and the game's hero and equipment art; skill descriptions and site text are not copied.",
+  note: "Numbers, short names and the game's hero, outfit and equipment art; skill descriptions and site text are not copied.",
 };
 
 const json = (v) => JSON.stringify(v);

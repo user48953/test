@@ -4,7 +4,7 @@ import {
   HERO_DATA, EQUIPMENT, HEROES, HERO_BY_ID, FACTIONS, MAX_LEVEL, COUNTERS, counteredBy, skillCap, starsForSkill, starLabel,
   cleanProgress, maxProgress, heroStats, heroPower, heroCost, hqForLevel, itemFor, pieceCap, pieceMaxCap, cleanPiece,
   pieceStats, pieceCost, maxPiece, promoteBlocker, forgeBlocker, gearTotals, pieceLimits, emptyRoster, ensureEntry, loadRoster,
-  suggestFormations, idealLineups, lineupNotes, lineupFaction, rosterTotals, bookColor,
+  suggestFormations, idealLineups, lineupNotes, lineupFaction, rosterTotals, bookColor, outfitTotals, heroNow,
 } from "../src/heroes.js";
 
 const total = (list) => list.reduce((a, b) => a + b, 0);
@@ -233,5 +233,51 @@ test("every hero portrait and equipment icon is a WebP file in assets/", async (
   for (const item of EQUIPMENT.items) {
     assert.ok(isWebp(item.image), item.name);
     if (item.quality === 5) assert.ok(isWebp(item.redImage), item.name);
+  }
+});
+
+// ---------- outfits ----------
+
+test("24 outfits across 14 heroes; each adds hero ATK of its power ÷ 25", () => {
+  const all = HEROES.flatMap((h) => h.outfits);
+  assert.equal(all.length, 24);
+  assert.equal(HEROES.filter((h) => h.outfits.length).length, 14);
+  for (const o of all) assert.equal(o.atk * 25, o.power, o.name);
+  assert.deepEqual(HERO_BY_ID.katrina.outfits.map((o) => [o.name, o.atk, o.power]), [["Electro Diva", 300, 7500]]);
+  assert.equal(HERO_BY_ID.laura.outfits.find((o) => o.name === "Rebel").atk, 1000);
+});
+
+test("owned outfits add to a hero's ATK and power", () => {
+  const laura = HERO_BY_ID.laura;
+  const p = cleanProgress(laura, { lv: 50, st: 10 });
+  const owned = [laura.outfits[0].id, laura.outfits[1].id];
+  const t = outfitTotals(laura, owned);
+  assert.deepEqual(t, { atk: 1500, power: 37500, count: 2 });
+  assert.equal(heroStats(laura, p, undefined, t.atk).atk, heroStats(laura, p).atk + 1500);
+  const pw = heroPower(laura, p, 0, t.power);
+  assert.equal(pw.outfits, 37500);
+  assert.equal(pw.total, heroPower(laura, p).total + 37500);
+  const r = emptyRoster();
+  const e = ensureEntry(r, "laura");
+  e.owned = true;
+  e.now = p;
+  e.outfits = owned;
+  assert.equal(heroNow(r, "laura").power.total, pw.total);
+  assert.equal(heroNow(r, "laura").stats.atk, heroStats(laura, p).atk + 1500);
+});
+
+test("saved outfits keep only the hero's own; older saves have none", () => {
+  const katrina = HERO_BY_ID.katrina.outfits[0].id;
+  const r = loadRoster({ heroes: { katrina: { owned: true, outfits: [katrina, 999, katrina] }, mia: { owned: true } } });
+  assert.deepEqual(r.heroes.katrina.outfits, [katrina]);
+  assert.deepEqual(r.heroes.mia.outfits, []);
+});
+
+test("every outfit picture is a WebP file in assets/", async () => {
+  const { readFileSync } = await import("node:fs");
+  for (const o of HEROES.flatMap((h) => h.outfits)) {
+    assert.equal(o.image, `assets/outfits/${o.id}.webp`);
+    const buf = readFileSync(new URL(`../${o.image}`, import.meta.url));
+    assert.equal(buf.toString("ascii", 8, 12), "WEBP", o.name);
   }
 });

@@ -85,9 +85,15 @@ export function maxProgress(hero) {
   return { lv: MAX_LEVEL, st: maxStars(hero), sk: [0, 1, 2].map((n) => skillMax(hero, n)), wp: hero.weapon ? WEAPON_MAX : 0 };
 }
 
+// The ATK and power the outfits in `owned` (ids) add to a hero.
+export function outfitTotals(hero, owned = []) {
+  const have = hero.outfits.filter((o) => owned.includes(o.id));
+  return { atk: have.reduce((s, o) => s + o.atk, 0), power: have.reduce((s, o) => s + o.power, 0), count: have.length };
+}
+
 // ATK, DEF and troop capacity from level, stars and exclusive weapon (plus the
-// flat ATK/DEF of worn equipment, when given).
-export function heroStats(hero, p, gear = { atk: 0, def: 0 }) {
+// flat ATK/DEF of worn equipment and the ATK of owned outfits, when given).
+export function heroStats(hero, p, gear = { atk: 0, def: 0 }, outfitAtk = 0) {
   const q = hero.quality - 1;
   const lv = clamp(p.lv, 1, MAX_LEVEL) - 1;
   const st = clamp(p.st, 0, AWAKEN_STEPS);
@@ -95,16 +101,16 @@ export function heroStats(hero, p, gear = { atk: 0, def: 0 }) {
   const S = HERO_DATA.starStats;
   const w = hero.weapon ? hero.weapon.stats[Math.min(p.wp, hero.weapon.stats.length - 1)] : [0, 0];
   return {
-    atk: Math.round(L.atk[q][lv] * hero.atkFactor + S.atk[q][st] + w[0]) + Math.round(gear.atk || 0),
+    atk: Math.round(L.atk[q][lv] * hero.atkFactor + S.atk[q][st] + w[0]) + Math.round(gear.atk || 0) + outfitAtk,
     def: Math.round(L.def[q][lv] * hero.defFactor + S.def[q][st] + w[1]) + Math.round(gear.def || 0),
     troops: L.troops[q][lv] + S.troops[q][st],
   };
 }
 
 // Hero power as the game adds it up: level, stars, skills (with the exclusive
-// talent), weapon and equipment. Buildings, research, the tank, Hall of Honor and
-// outfits add more in the game; they aren't counted here.
-export function heroPower(hero, p, gearPower = 0) {
+// talent), weapon, equipment and outfits. Buildings, research, the tank and Hall
+// of Honor add more in the game; they aren't counted here.
+export function heroPower(hero, p, gearPower = 0, outfitPower = 0) {
   const { atkDef, troops, skillCurves } = HERO_DATA.power;
   const q = hero.quality - 1;
   const lv = clamp(p.lv, 1, MAX_LEVEL) - 1;
@@ -124,7 +130,8 @@ export function heroPower(hero, p, gearPower = 0) {
   if (pa.power.length && p.lv >= pa.level && step >= pa.step) skills += byStep(pa.power, step);
   const weapon = hero.weapon ? hero.weapon.power[Math.min(p.wp, hero.weapon.power.length - 1)] ?? 0 : 0;
   const equipment = Math.round(gearPower);
-  return { level, stars, skills, weapon, equipment, total: level + stars + skills + weapon + equipment };
+  const outfits = outfitPower;
+  return { level, stars, skills, weapon, equipment, outfits, total: level + stars + skills + weapon + equipment + outfits };
 }
 
 // The last [fromStep, value] entry that applies at this star step.
@@ -311,7 +318,7 @@ export function forgeBlocker(piece) {
 
 // ---------- the saved roster ----------
 
-// Saved state: per hero `{owned, now, goal, gear: [4 pieces]}`, plus formations
+// Saved state: per hero `{owned, now, goal, gear: [4 pieces], outfits: [ids]}`, plus formations
 // as hero ids (null for an empty slot), front row first.
 export function emptyRoster() {
   return { heroes: {}, formations: Array.from({ length: FORMATIONS }, () => Array(FORMATION_SIZE).fill(null)) };
@@ -334,6 +341,7 @@ export function loadRoster(saved) {
       now,
       goal: { lv: Math.max(now.lv, goal.lv), st: Math.max(now.st, goal.st), sk: goal.sk.map((v, n) => Math.max(v, now.sk[n])), wp: Math.max(now.wp, goal.wp) },
       gear: Array.from({ length: SLOTS }, (_, i) => cleanPiece(i + 1, s.gear?.[i])),
+      outfits: hero.outfits.map((o) => o.id).filter((id) => Array.isArray(s.outfits) && s.outfits.includes(id)),
     };
   }
   const seen = new Set();
@@ -350,18 +358,19 @@ export function loadRoster(saved) {
 
 export function ensureEntry(roster, id) {
   if (!roster.heroes[id]) {
-    roster.heroes[id] = { owned: false, now: emptyProgress(), goal: emptyProgress(), gear: Array.from({ length: SLOTS }, emptyPiece) };
+    roster.heroes[id] = { owned: false, now: emptyProgress(), goal: emptyProgress(), gear: Array.from({ length: SLOTS }, emptyPiece), outfits: [] };
   }
   return roster.heroes[id];
 }
 
-// A hero's current numbers, with equipment.
+// A hero's current numbers, with equipment and outfits.
 export function heroNow(roster, id) {
   const hero = HERO_BY_ID[id];
   const entry = roster.heroes[id];
   const now = entry?.now ?? emptyProgress();
   const gear = gearTotals(entry?.gear ?? []);
-  return { hero, now, gear, stats: heroStats(hero, now, gear), power: heroPower(hero, now, gear.power) };
+  const outfits = outfitTotals(hero, entry?.outfits);
+  return { hero, now, gear, outfits, stats: heroStats(hero, now, gear, outfits.atk), power: heroPower(hero, now, gear.power, outfits.power) };
 }
 
 // ---------- formations ----------
@@ -419,9 +428,9 @@ function pickTeam(own, others) {
   return { ids, members: team, power: team.reduce((s, x) => s + x.power, 0) };
 }
 
-const candidate = (hero, progress, gear) => {
-  const stats = heroStats(hero, progress, gear);
-  return { id: hero.id, hero, power: heroPower(hero, progress, gear?.power ?? 0).total, def: stats.def };
+const candidate = (hero, progress, gear, outfits = { atk: 0, power: 0 }) => {
+  const stats = heroStats(hero, progress, gear, outfits.atk);
+  return { id: hero.id, hero, power: heroPower(hero, progress, gear?.power ?? 0, outfits.power).total, def: stats.def };
 };
 
 // Suggests formations from owned heroes, one formation at a time: for each
@@ -432,7 +441,7 @@ const candidate = (hero, progress, gear) => {
 export function suggestFormations(roster, count = FORMATIONS) {
   const pool = HEROES.filter((h) => roster.heroes[h.id]?.owned).map((h) => {
     const e = roster.heroes[h.id];
-    return candidate(h, e.now, gearTotals(e.gear));
+    return candidate(h, e.now, gearTotals(e.gear), outfitTotals(h, e.outfits));
   });
   const used = new Set();
   const out = [];

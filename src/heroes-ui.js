@@ -7,7 +7,7 @@ import { el, fmt, compact, stepper, kpi } from "./dom.js";
 import {
   HEROES, HERO_BY_ID, FACTIONS, FACTION_IDS, MAX_LEVEL, WEAPON_MAX, WEAPON_STAR_STEP, SLOTS, FORMATIONS, FRONT, FORMATION_SIZE,
   EQUIPMENT, ORANGE, FORGE_STEPS, COUNTERS, counteredBy, maxStars, skillMax, skillCap, starLabel, bookColor,
-  itemFor, hqForLevel, cleanProgress, maxProgress, heroStats, heroPower, heroCost, ensureEntry, heroNow, gearTotals, pieceStats,
+  itemFor, hqForLevel, cleanProgress, maxProgress, heroStats, heroPower, heroCost, ensureEntry, heroNow, gearTotals, pieceStats, outfitTotals,
   pieceCost, pieceLimits, pieceCap, pieceMaxCap, cleanPiece, maxPiece, pieceName, pieceQuality, promoteBlocker, forgeBlocker,
   emptyRoster, suggestFormations, idealLineups, lineupNotes, lineupFaction, rosterTotals,
 } from "./heroes.js";
@@ -166,6 +166,7 @@ function heroDetail(roster, hero, change) {
   const nowP = entry?.now ?? cleanProgress(hero, {});
   const goalP = entry?.goal ?? nowP;
   const gear = gearTotals(entry?.gear ?? []);
+  const outfits = outfitTotals(hero, entry?.outfits);
   const set = (which, patch) => change((r) => {
     const e = ensureEntry(r, hero.id);
     e[which] = cleanProgress(hero, { ...e[which], ...patch, sk: patch.sk ?? e[which].sk });
@@ -196,8 +197,9 @@ function heroDetail(roster, hero, change) {
     el("div", { class: "tank-grid" },
       progressBox(hero, "now", "Now", nowP, set),
       progressBox(hero, "goal", "Goal", goalP, set, change)),
-    statsTable(hero, nowP, goalP, gear),
+    statsTable(hero, nowP, goalP, gear, outfits),
     costBox(hero, nowP, goalP, owned),
+    outfitSection(roster, hero, change),
     gearSection(roster, hero, change));
 }
 
@@ -242,11 +244,11 @@ function progressBox(hero, which, title, p, set, change) {
   return box;
 }
 
-function statsTable(hero, nowP, goalP, gear) {
-  const a = heroStats(hero, nowP, gear);
-  const b = heroStats(hero, goalP, gear);
-  const pa = heroPower(hero, nowP, gear.power);
-  const pb = heroPower(hero, goalP, gear.power);
+function statsTable(hero, nowP, goalP, gear, outfits) {
+  const a = heroStats(hero, nowP, gear, outfits.atk);
+  const b = heroStats(hero, goalP, gear, outfits.atk);
+  const pa = heroPower(hero, nowP, gear.power, outfits.power);
+  const pb = heroPower(hero, goalP, gear.power, outfits.power);
   const row = (label, x, y) => el("tr", {},
     el("th", { scope: "row" }, label),
     el("td", { class: "num" }, fmt.format(x)),
@@ -266,8 +268,37 @@ function statsTable(hero, nowP, goalP, gear) {
           row("· from stars", pa.stars, pb.stars),
           row("· from skills", pa.skills, pb.skills),
           hero.weapon ? row("· from weapon", pa.weapon, pb.weapon) : null,
-          row("· from equipment", pa.equipment, pb.equipment)))),
-    el("p", { class: "muted small-note" }, "ATK and DEF include the equipment's flat bonuses. In the game, buildings, research, the tank, Hall of Honor and outfits add more power."));
+          row("· from equipment", pa.equipment, pb.equipment),
+          hero.outfits.length ? row("· from outfits", pa.outfits, pb.outfits) : null))),
+    el("p", { class: "muted small-note" }, `ATK and DEF include the equipment's flat bonuses${hero.outfits.length ? " and the ATK of owned outfits" : ""}. In the game, buildings, research, the tank and Hall of Honor add more power.`));
+}
+
+// ---------- outfits ----------
+
+function outfitSection(roster, hero, change) {
+  if (!hero.outfits.length) return null;
+  const owned = roster.heroes[hero.id]?.outfits ?? [];
+  const t = outfitTotals(hero, owned);
+  const toggle = (o, on) => change((r) => {
+    const e = ensureEntry(r, hero.id);
+    const have = (e.outfits ?? []).filter((x) => x !== o.id);
+    e.outfits = on ? [...have, o.id] : have;
+  });
+  return el("div", { class: "hero-outfits" },
+    el("h3", {}, "Outfits"),
+    el("p", { class: "muted small-note" }, "Each outfit you own adds hero ATK and power, as wild-hoggs.com counts them.",
+      t.count ? ` You own ${t.count} of ${hero.outfits.length}: ATK +${fmt.format(t.atk)}, power +${fmt.format(t.power)}.` : ""),
+    el("div", { class: "outfit-grid" }, ...hero.outfits.map((o) => {
+      const id = `outfit-${hero.id}-${o.id}`;
+      const have = owned.includes(o.id);
+      return el("label", { class: `outfit-card${have ? " is-owned" : ""}`, for: id },
+        el("img", { src: o.image, alt: "", loading: "lazy", decoding: "async", width: 240, height: 320 }),
+        el("span", { class: "outfit-name" }, o.name),
+        el("span", { class: "muted" }, `ATK +${fmt.format(o.atk)} · power +${fmt.format(o.power)}`),
+        el("span", { class: "outfit-own" },
+          el("input", { type: "checkbox", id, checked: have, onchange: (e) => toggle(o, e.target.checked) }),
+          have ? "Owned" : "Not owned"));
+    })));
 }
 
 function costBox(hero, nowP, goalP, owned) {

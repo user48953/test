@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import {
   TANK, MODS, MAX_LEVEL, FORM_STEPS, emptyTank, loadTank, skillExp, earnedRating, discounts, blueprintsPerUpgrade,
   upgradePlan, levelWithBlueprints, nodeBlocker, finalNodeBlocker, modBlocker, spendWrenches, formIndex, tankTotals,
-  HERO_ATK, HERO_DEF,
+  HERO_ATK, HERO_DEF, EXTERIOR, MODULE_MAX, PLUGINS, moduleStats, moduleExp, moduleFeed, pluginStats, pluginCost, pluginTarget,
+  formationResonance, resonanceBonus, pluginTotals,
 } from "../src/tank.js";
 
 const maxedTank = () => {
@@ -148,4 +149,126 @@ test("every form's picture is a WebP file in assets/", async () => {
     const buf = readFileSync(new URL(`../${f.image}`, import.meta.url));
     assert.equal(buf.toString("ascii", 8, 12), "WEBP", f.name);
   });
+});
+
+// ---------- exterior modules ----------
+
+test("six exterior modules of 15 levels, in blue, purple, orange and red", () => {
+  assert.equal(EXTERIOR.length, 6);
+  assert.equal(MODULE_MAX, 15);
+  assert.deepEqual(EXTERIOR.map((m) => m.name), ["Tactical Radar", "Hybrid Armor", "Hubcap", "Nitro Booster", "Solar Cell", "Mounted Cannon"]);
+  for (const m of EXTERIOR) {
+    assert.deepEqual([...new Set(m.levels.map((l) => l.color))], ["blue", "purple", "orange", "red"], m.name);
+    assert.equal(m.levels[14].power, 1950000, m.name);
+  }
+});
+
+test("a module's EXP toward the next level adds bonuses per percent and at 25/50/75%", () => {
+  // Tactical Radar Lv 8 at 50%: 225,000 + 1,200 × 50 + 6,000 (25%) + 6,000 (50%) power;
+  // siege DEF 20 + 0.2 × 50, troop DEF 20 + 0.1 × 50, troop HP 1.5 + 0.2 + 0.2.
+  const st = moduleStats(0, { level: 8, pct: 50 });
+  assert.equal(st.color, "orange");
+  assert.equal(st.power, 297000);
+  assert.deepEqual(st.effects.map((e) => e.value), [30, 25, 1.9]);
+  // Below Lv 8 the percent doesn't count (modules merge instead).
+  assert.equal(moduleStats(0, { level: 5, pct: 50 }).power, EXTERIOR[0].levels[4].power);
+  assert.equal(moduleStats(0, { level: 0, pct: 0 }), null);
+});
+
+test("module EXP to a target subtracts the EXP already in", () => {
+  const pools = EXTERIOR[0].levels.slice(7, 14).reduce((s, l) => s + l.exp, 0);
+  assert.equal(moduleExp(0, { level: 8, pct: 0 }, 15), pools);
+  assert.equal(moduleExp(0, { level: 8, pct: 50 }, 15), pools - Math.ceil(0.5 * EXTERIOR[0].levels[7].exp));
+  assert.equal(moduleExp(0, { level: 15, pct: 0 }, 15), 0);
+  // Lv 1 to 2 takes 10 EXP: two Lv 1 modules of 5 EXP each.
+  assert.equal(moduleExp(0, { level: 1, pct: 0 }, 2), 10);
+  assert.deepEqual(moduleFeed(0, { level: 1, pct: 0 }, 2), [{ level: 1, count: 2 }]);
+});
+
+// ---------- tactical plugins ----------
+
+test("plugins: four kinds in four grades; green has no stars, orange has ten", () => {
+  assert.deepEqual(PLUGINS.kinds.map((k) => `${k.name} ${k.stat}`), ["EM Shield ATK", "Fire Amplifier ATK", "Electro Pulse DEF", "Capacitor Armor DEF"]);
+  assert.deepEqual(PLUGINS.grades.map((g) => [g.color, g.maxStars]), [["green", 0], ["blue", 5], ["purple", 5], ["orange", 10]]);
+  assert.deepEqual(PLUGINS.factions.map((f) => f.name), ["Blood Rose", "Wings of Dawn", "Guard of Order"]);
+  assert.equal(PLUGINS.formations, 4);
+});
+
+test("plugin stats follow stars × 8 + step; only orange gives troop bonuses", () => {
+  const green = pluginStats(0, { grade: 2, stars: 0, step: 0 });
+  assert.equal(green.power, 54000);
+  assert.equal(green.hero, 180);
+  assert.equal(green.troop, null);
+  const top = pluginStats(1, { grade: 5, stars: 10, step: 0 });
+  assert.equal(top.power, 1654000);
+  assert.equal(top.hero, 3612);
+  assert.equal(top.stat, "ATK");
+  assert.deepEqual(top.troop, { label: "Troop ATK", unit: "%", value: 90 });
+  const g = PLUGINS.grades[3].plugins[0];
+  assert.equal(pluginStats(0, { grade: 5, stars: 3, step: 2 }).power, g.power[3 * 8 + 2]);
+});
+
+test("plugin costs add the steps from the plugin's place to the target", () => {
+  const blue = PLUGINS.grades[1];
+  const all = blue.costs.slice(0, 40).reduce((s, c) => s + c[0], 0);
+  assert.equal(pluginCost({ grade: 3, stars: 0, step: 0, target: null }).exp, all);
+  assert.equal(pluginCost({ grade: 3, stars: 5, step: 0, target: null }).exp, 0);
+  const one = pluginCost({ grade: 3, stars: 0, step: 0 }, 1);
+  assert.equal(one.exp, blue.costs.slice(0, 8).reduce((s, c) => s + c[0], 0));
+  assert.equal(one.dupes, blue.costs.slice(0, 8).reduce((s, c) => s + c[1], 0));
+  // A step started counts toward the next star at least.
+  assert.equal(pluginTarget({ grade: 5, stars: 2, step: 3, target: 1 }), 3);
+});
+
+test("resonance needs four orange plugins and follows the lowest star count", () => {
+  const f = { faction: 0, slots: [4, 6, 4, 10].map((stars) => ({ grade: 5, stars, step: 0, target: null })) };
+  assert.equal(formationResonance(f), 4);
+  assert.equal(resonanceBonus(4), 100);
+  assert.equal(resonanceBonus(10), 400);
+  f.slots[2] = { grade: 4, stars: 5, step: 0, target: null };
+  assert.equal(formationResonance(f), null);
+  assert.equal(resonanceBonus(null), 0);
+});
+
+test("modules and plugins add to the tank's power, and resonance to every hero", () => {
+  const t = emptyTank();
+  const base = tankTotals(t);
+  t.exterior[0] = { level: 8, pct: 50, target: null };
+  t.plugins[0].slots = PLUGINS.kinds.map(() => ({ grade: 5, stars: 4, step: 0, target: null }));
+  const tot = tankTotals(t);
+  const plug = pluginTotals(t);
+  assert.equal(tot.exteriorPower, 297000);
+  assert.equal(tot.pluginPower, plug.power);
+  assert.equal(tot.power, base.power + 297000 + plug.power);
+  assert.equal(tot.hero[HERO_ATK], base.hero[HERO_ATK] + 100);
+  assert.equal(tot.hero[HERO_DEF], base.hero[HERO_DEF] + 100);
+  assert.ok(tot.effects.some((e) => e.label === "Troop DEF in Siege Assaults" && e.value === 30));
+  assert.equal(plug.formations[0].hero.ATK, 2 * pluginStats(0, t.plugins[0].slots[0]).hero);
+});
+
+test("saved modules and plugins are checked; older saves get empty ones", () => {
+  const old = loadTank({ level: 10 });
+  assert.deepEqual(old.exterior, emptyTank().exterior);
+  assert.deepEqual(old.plugins, emptyTank().plugins);
+  const t = loadTank({
+    exterior: [{ level: 99, pct: 150, target: 3 }],
+    plugins: [{ faction: 7, slots: [{ grade: 5, stars: 40, step: 5 }, { grade: 9 }, "x", { grade: 3, stars: 2, step: 12, target: 1 }] }],
+  });
+  assert.deepEqual(t.exterior[0], { level: 15, pct: 99, target: 3 });
+  assert.equal(t.plugins[0].faction, 2);
+  assert.deepEqual(t.plugins[0].slots, [{ grade: 5, stars: 10, step: 0, target: null }, null, null, { grade: 3, stars: 2, step: 7, target: 1 }]);
+});
+
+test("every module, plugin and faction picture is a WebP file in assets/", async () => {
+  const { readFileSync } = await import("node:fs");
+  const files = [
+    ...EXTERIOR.flatMap((m) => Object.values(m.images)),
+    ...PLUGINS.grades.flatMap((g) => g.plugins.map((p) => p.image)),
+    ...PLUGINS.factions.map((f) => f.image),
+  ];
+  assert.equal(new Set(files).size, 24 + 16 + 3);
+  for (const f of files) {
+    const buf = readFileSync(new URL(`../${f}`, import.meta.url));
+    assert.equal(buf.toString("ascii", 8, 12), "WEBP", f);
+  }
 });

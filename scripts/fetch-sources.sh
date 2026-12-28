@@ -83,6 +83,26 @@ for part in arms hat vest shoe; do
     get "art/equipment/c_equip_item_$part$q.webp" "https://wild-hoggs.com/images/equipment/c_equip_item_$part$q.webp"
   done
 done
+# The tank's exterior modules (each slot's look in its four colors), its tactical
+# plugins (four kinds in four grades), the plugins' faction badges, and the
+# hero outfits the hero account script lists.
+mkdir -p "$OUT/art/modules" "$OUT/art/plugins" "$OUT/art/outfits"
+for m in 01 02 03 04 05 06; do
+  for c in blue purple orange red; do
+    get "art/modules/$m-$c.webp" "https://wild-hoggs.com/images/garage/modules/$m-$c.webp"
+  done
+done
+for g in lv lan zi jin; do
+  for k in kaichang jingong ganrao fangyu; do
+    get "art/plugins/${g}_$k.webp" "https://wild-hoggs.com/images/garage/plugins/${g}_$k.webp"
+  done
+done
+for c in 1 2 3; do
+  get "art/plugins/camp-$c.webp" "https://wild-hoggs.com/images/garage/chip/camp-$c.webp"
+done
+for o in $(grep -o 'skins:\[[^]]*\]' "$OUT/wildhoggs-hero-account.js" | grep -o 'id:[0-9]*' | sed 's/id://' | sort -u); do
+  get "art/outfits/$o.webp" "https://wild-hoggs.com/images/heroes/outfits/$o.webp"
+done
 
 # gamides.com: one page per badge tree.
 for t in hero_training military_strategies alliance_recognition siege_to_seize peace_shield \

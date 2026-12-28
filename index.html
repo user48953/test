@@ -450,8 +450,36 @@ abbr.est { text-decoration: none; cursor: help; color: var(--muted); margin-righ
 .node-list { margin: 6px 0 0; padding-left: 20px; font-size: var(--step--1); color: var(--muted); }
 .node-list li.on { color: var(--ink); }
 .final-nodes { margin-top: 10px; }
+/* Exterior modules and tactical plugins: one card per slot, edged in its grade's color. */
+.module-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 12px; margin-bottom: 12px; }
+.part-card { --qc: var(--line); display: grid; gap: 8px; align-content: start; padding: 10px 12px; border: 1px solid var(--line); border-top: 3px solid var(--qc); border-radius: var(--radius); background: var(--surface); min-width: 0; }
+.part-card.q-green { --qc: var(--q-green); }
+.part-card.q-blue { --qc: var(--q-blue); }
+.part-card.q-purple { --qc: var(--q-purple); }
+.part-card.q-orange { --qc: var(--q-orange); }
+.part-card.q-red { --qc: var(--q-red); }
+.part-head { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.part-title { min-width: 0; }
+.part-icon { display: grid; place-items: center; width: 56px; height: 56px; flex: none; border: 1px solid var(--qc); border-radius: var(--radius); background: radial-gradient(circle, color-mix(in srgb, var(--qc) 22%, var(--bg)), var(--bg) 70%); color: var(--muted); font-weight: 700; font-size: var(--step-1); }
+.part-icon img { width: 50px; height: 50px; object-fit: contain; }
+.part-icon.is-empty img { opacity: 0.35; filter: grayscale(1); }
+.part-ctl { display: grid; gap: 4px; min-width: 0; }
+.part-bonus { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 4px; }
+.part-bonus li { border: 1px solid var(--line); background: var(--bg); border-radius: 999px; padding: 2px 8px; font-size: var(--step--1); }
+.part-need { margin: 0; display: grid; gap: 2px; font-size: var(--step--1); }
+.plugin-bar { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+.plugin-bar .seg { flex-wrap: wrap; }
+.faction-btn { display: inline-flex; align-items: center; gap: 6px; }
+.faction-btn img { width: 22px; height: 22px; object-fit: contain; }
+.plugin-sum h3 { margin: 0; }
 
 /* Heroes */
+.outfit-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 130px), 1fr)); gap: 10px; margin-top: 8px; }
+.outfit-card { display: grid; gap: 3px; align-content: start; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); cursor: pointer; font-size: var(--step--1); min-width: 0; }
+.outfit-card img { display: block; width: 100%; height: auto; aspect-ratio: 3 / 4; object-fit: contain; background: var(--sunken); border-radius: 3px; }
+.outfit-card.is-owned { border-color: var(--good); box-shadow: inset 0 -3px 0 var(--good); }
+.outfit-name { font-weight: 600; font-size: var(--step-0); }
+.outfit-own { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
 .f-blood-rose { --fc: var(--fac-rose); }
 .f-wings-of-dawn { --fc: var(--fac-dawn); }
 .f-guard-of-order { --fc: var(--fac-order); }
@@ -811,7 +839,7 @@ footer p { max-width: 75ch; margin: 0; }
     <div>
       <div class="eyebrow">Laboratory planner</div>
       <h1>Last Z <span>Research</span> Simulator</h1>
-      <p class="lede">Plan or simulate how your Laboratory works through every research tree, with the research, costs and bonuses published by Last Z community sites. Change your income, speedups and research order and see how many days each tree takes. Plan your tank's blueprints, wrenches and forms, and your heroes' stats, gear and formations.</p>
+      <p class="lede">Plan or simulate how your Laboratory works through every research tree, with the research, costs and bonuses published by Last Z community sites. Change your income, speedups and research order and see how many days each tree takes. Plan your tank's blueprints, wrenches, forms, exterior modules and tactical plugins, and your heroes' stats, gear, outfits and formations.</p>
     </div>
     <div class="top-side">
       <div class="stamp">Timers estimated · tune in the settings</div>
@@ -838,7 +866,7 @@ footer p { max-width: 75ch; margin: 0; }
         <b>Auto plan</b><small>Let the simulator choose for you</small>
       </button>
       <button type="button" role="tab" id="tab-tank" aria-controls="view-tank" aria-selected="false" tabindex="-1">
-        <b>Tank</b><small>Blueprints, wrenches and forms</small>
+        <b>Tank</b><small>Blueprints, wrenches, modules and plugins</small>
       </button>
       <button type="button" role="tab" id="tab-heroes" aria-controls="view-heroes" aria-selected="false" tabindex="-1">
         <b>Heroes</b><small>Stats, gear and formations</small>

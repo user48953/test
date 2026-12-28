@@ -44,10 +44,27 @@ their real names, links, level counts, costs, bonuses and power.
   is finished: Conqueror, then Cheetah Armored Vehicle (Lv 45), Hercules (Lv 95),
   Destroyer (Lv 145) and Destroyer-EX (Lv 195), each with its own weapon. Each
   form is shown with the game's vehicle art.
+- **Exterior modules**: six slots (Tactical Radar, Hybrid Armor, Hubcap, Nitro
+  Booster, Solar Cell, Mounted Cannon), each Lv 1–15 (blue, then purple from Lv 4,
+  orange from Lv 8, red from Lv 13), with three troop bonuses each. Set each
+  module's level (and, from Lv 8 to 14, how far its EXP bar is, which adds bonus
+  steps at 25/50/75/100%) and a target to see the power and bonuses now, the EXP
+  still needed (1,180,975 from Lv 1 to 15) and how many spare modules of a given
+  level would cover it if fed in.
+- **Tactical plugins**: four formations, each set to one faction (Blood Rose, Wings
+  of Dawn or Guard of Order) with four plugins: EM Shield and Fire Amplifier raise
+  that faction's heroes' ATK in that formation, Electro Pulse and Capacitor Armor
+  their DEF. Pick each plugin's grade (green Ⅰ, blue Ⅱ, purple Ⅲ, orange Ultra Ⅳ),
+  stars (up to 5★, or 10★ for orange) and step, and a target to see the EXP,
+  duplicate plugins and Common/Advanced Tactical Plugin Material it costs. Orange
+  plugins also give a troop bonus, and four orange plugins in one formation add a
+  resonance bonus to All Heroes' ATK and DEF (+20 to +400 by the lowest star
+  count). The app adds resonance up across formations, as wild-hoggs.com does;
+  whether the game stacks it that way isn't confirmed.
 - **Bonuses**: vehicle power, All Heroes' ATK and DEF, and every troop bonus your
-  level, modifications and nodes give.
+  level, modifications, nodes and modules give.
 
-**Heroes** (its own tab): all 36 heroes, their gear and your formations.
+**Heroes** (its own tab): all 36 heroes, their gear, outfits and your formations.
 
 - **Roster**: each hero's grade, faction and troop type (Blood Rose leads
   Assaulters, Wings of Dawn Shooters, Guard of Order Riders), role, skills and
@@ -61,8 +78,11 @@ their real names, links, level counts, costs, bonuses and power.
   (Lv 0–25, from 2★).
 - **Stats and power**: ATK, DEF, troop capacity and hero power now and at the goal,
   with power split into level, stars, skills (and the exclusive talent), weapon and
-  equipment. The game adds more power from buildings, research, the tank, Hall of
-  Honor and outfits; those aren't counted.
+  equipment and outfits. The game adds more power from buildings, research, the
+  tank and Hall of Honor; those aren't counted.
+- **Outfits**: the 24 outfits that 14 heroes have, each shown with the game's art.
+  Tick the ones you own; each adds its power to the hero and ATK equal to its power
+  ÷ 25, and formation suggestions count them.
 - **Costs**: hero EXP (and the HQ level the goal level needs: hero Lv ÷ 5, rounded
   up), the hero's own medals (975 from 0★ to 5★, plus 10 to recruit), awakening
   badges (500), skill books by color (9,900 per skill to Lv 30) and weapon shards
@@ -169,8 +189,9 @@ never go negative, that the run is deterministic, that a long run completes ever
 tree after the trees it needs, and that manual play (starting research, queue
 limits, time skips, speedups, saving) behaves correctly. The tank and hero tests
 check their totals (70,700 wrenches; 975 medals to 5★), stat and power formulas,
-costs, equipment caps and steps, formation suggestions and that saved data is
-cleaned on load.
+costs, equipment caps and steps, exterior module EXP and bonuses, tactical plugin
+stats, costs and resonance, outfit ATK and power, formation suggestions and that
+saved data is cleaned on load.
 
 ## Where the data comes from
 
@@ -181,9 +202,9 @@ cleaned on load.
 | [lastz.gg](https://lastz.gg/basics/technologies) | Shooter, Assaulter and Rider Training (exact costs, bonuses and power per level); a level-by-level check of Unit Special Training |
 | [gamides.com](https://gamides.com/research/) | Tree descriptions, and badge totals to cross-check ztools.co.uk |
 | [wild-hoggs.com](https://wild-hoggs.com/tools/research/) | Elite Troops and Rapid Growth, which the other sites don't list: research, links and the level each link needs, Laboratory levels, Electricity and Zents costs, bonuses, power and the game's research timers |
-| [wild-hoggs.com heroes](https://wild-hoggs.com/heroes/) and [equipment](https://wild-hoggs.com/equipment/) | The 36 heroes: grade, faction, troop type, role, skill names and unlock levels, exclusive weapon and awakening; ATK, DEF and troop capacity by level and stars, each hero's ATK/DEF factors and weapon stats; hero EXP per level; medal, awakening, skill book and weapon shard costs; the power formula; equipment names, stats per level, enhance, promotion and forge costs; the game's hero portraits (`assets/heroes/`) and equipment icons (`assets/equipment/`). Only numbers, names and the game's art are used: skill descriptions and the site's text aren't copied |
+| [wild-hoggs.com heroes](https://wild-hoggs.com/heroes/) and [equipment](https://wild-hoggs.com/equipment/) | The 36 heroes: grade, faction, troop type, role, skill names and unlock levels, exclusive weapon and awakening; ATK, DEF and troop capacity by level and stars, each hero's ATK/DEF factors and weapon stats; hero EXP per level; medal, awakening, skill book and weapon shard costs; the power formula; equipment names, stats per level, enhance, promotion and forge costs; outfit names and power; the game's hero portraits (`assets/heroes/`), equipment icons (`assets/equipment/`) and outfit art (`assets/outfits/`). Only numbers, names and the game's art are used: skill descriptions and the site's text aren't copied |
 | [lastz.gg formation guide](https://lastz.gg/basics/formation) and [packsify.com formation guide](https://www.packsify.com/blogs/last-z-survival-shooter-formation-squad-guide) | Formation rules of thumb: which faction leads which troops and the counters (lastz.gg); two heroes in front and three behind, and the reported faction bonus (packsify.com). Rewritten in our own words |
-| [wild-hoggs.com tank](https://wild-hoggs.com/tools/tank/) | The tank: upgrade EXP and blueprints per level, ratings and their discounts, Mia's skill, the license's average crit, the 49 modifications with their wrenches, power, hero and troop bonuses, the blueprint nodes, and the levels where the vehicle changes form, and the game's art for each form (`assets/tank/`). The 70,700-wrench total matches [ztools.co.uk](https://ztools.co.uk/tools/tank-modifications/) and [lastz.gg](https://lastz.gg/calculators/tank-modifications) |
+| [wild-hoggs.com tank](https://wild-hoggs.com/tools/tank/) | The tank: upgrade EXP and blueprints per level, ratings and their discounts, Mia's skill, the license's average crit, the 49 modifications with their wrenches, power, hero and troop bonuses, the blueprint nodes, and the levels where the vehicle changes form; the exterior modules' bonuses, power and EXP per level; the tactical plugins' stats, costs, troop bonuses and resonance; and the game's art for each form, module and plugin (`assets/tank/`). The 70,700-wrench total matches [ztools.co.uk](https://ztools.co.uk/tools/tank-modifications/) and [lastz.gg](https://lastz.gg/calculators/tank-modifications) |
 
 Where the sources disagree, the one with level-by-level numbers wins, and the tree
 card says what the other one claims. Each tree card lists its sources and any
@@ -217,7 +238,7 @@ treated as met.
 
 ```sh
 npm run fetch-sources   # downloads the sources into sources/raw/
-npm run build-data      # parses them into src/research-data.js, src/tank-data.js and src/hero-data.js, and copies the tree, tank, hero and equipment art
+npm run build-data      # parses them into src/research-data.js, src/tank-data.js and src/hero-data.js, and copies the tree, tank, module, plugin, hero, equipment and outfit art
 ```
 
 The build parses the pages and the sites' JavaScript data as plain data (nothing
@@ -252,16 +273,19 @@ before writing. `npm test` then checks the result.
 | `src/research-data.js` | The research trees, generated from the five sources (don't edit by hand) |
 | `assets/trees/` | Each tree's in-game Laboratory card art, copied from ztools.co.uk by the build |
 | `assets/tank/` | The game's art for each vehicle form, copied from wild-hoggs.com by the build |
+| `assets/tank/modules/` | The game's exterior module icons (each slot in blue, purple, orange and red), copied from wild-hoggs.com by the build |
+| `assets/tank/plugins/` | The game's tactical plugin icons and faction badges, copied from wild-hoggs.com by the build |
 | `assets/heroes/` | The game's hero portraits (large and small), copied from wild-hoggs.com by the build |
 | `assets/equipment/` | The game's equipment icons, copied from wild-hoggs.com by the build |
+| `assets/outfits/` | The game's hero outfit art, copied from wild-hoggs.com by the build |
 | `src/data.js` | Timer estimate and default settings |
 | `src/sim.js` | Engine: the `Lab` game state and the `simulate()` auto plan (no DOM) |
 | `src/vault.js` | Account password encryption (Web Crypto) |
 | `src/tank-data.js` | The tank, generated from wild-hoggs.com (don't edit by hand) |
-| `src/tank.js` | Tank engine: blueprint costs with discounts, modification order, forms, totals (no DOM) |
+| `src/tank.js` | Tank engine: blueprint costs with discounts, modification order, forms, exterior modules, tactical plugins, totals (no DOM) |
 | `src/tank-ui.js` | The Tank tab |
 | `src/hero-data.js` | Heroes and equipment, generated from wild-hoggs.com (don't edit by hand) |
-| `src/heroes.js` | Hero engine: stats, power, costs, equipment, formation suggestions (no DOM) |
+| `src/heroes.js` | Hero engine: stats, power, costs, equipment, outfits, formation suggestions (no DOM) |
 | `src/heroes-ui.js` | The Heroes tab |
 | `src/dom.js` | DOM and number helpers shared by the UI modules |
 | `src/app.js` | UI: settings, free planning, real-time play, auto plan, chart, tree map, research details, tabs, accounts and saving |
