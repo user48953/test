@@ -323,10 +323,11 @@ export function forgeBlocker(piece) {
 // ---------- the saved roster ----------
 
 // Saved state: per hero `{owned, now, goal, gear: [4 pieces], outfits: [ids]}`, formations
-// as hero ids (null for an empty slot), front row first, and `bag`: spare pieces
-// nobody wears, `{id, slot, q, lv, pr, my}`.
+// as hero ids (null for an empty slot), front row first, `bag`: spare pieces
+// nobody wears, `{id, slot, q, lv, pr, my}`, and `withGear`: whether formation
+// suggestions count the equipment each hero wears now.
 export function emptyRoster() {
-  return { heroes: {}, formations: Array.from({ length: FORMATIONS }, () => Array(FORMATION_SIZE).fill(null)), bag: [] };
+  return { heroes: {}, formations: Array.from({ length: FORMATIONS }, () => Array(FORMATION_SIZE).fill(null)), bag: [], withGear: false };
 }
 
 export function heroEntry(roster, id) {
@@ -350,6 +351,7 @@ export function loadRoster(saved) {
     };
   }
   out.bag = cleanBag(saved.bag);
+  out.withGear = saved.withGear === true;
   const seen = new Set();
   (saved.formations || []).slice(0, FORMATIONS).forEach((f, n) => {
     out.formations[n] = Array.from({ length: FORMATION_SIZE }, (_, i) => {
@@ -436,21 +438,28 @@ function pickTeam(own, others) {
 
 const candidate = (hero, progress, gear, outfits = { atk: 0, power: 0 }) => {
   const stats = heroStats(hero, progress, gear, outfits.atk);
-  return { id: hero.id, hero, power: heroPower(hero, progress, gear?.power ?? 0, outfits.power).total, def: stats.def };
+  return { id: hero.id, hero, power: heroPower(hero, progress, gear?.power ?? 0, outfits.power).total, gear: gear?.power ?? 0, def: stats.def };
 };
+
+// Owned heroes as the formation planner ranks them. Power (and the DEF that
+// picks the front row) counts level, stars, skills, weapon and outfits. By
+// default it leaves out equipment, which can move from hero to hero: gearPlan
+// hands it out after the heroes are placed. With `roster.withGear` it adds the
+// equipment each hero wears now.
+function rankPool(roster) {
+  return HEROES.filter((h) => roster.heroes[h.id]?.owned).map((h) => {
+    const e = roster.heroes[h.id];
+    return candidate(h, e.now, roster.withGear ? gearTotals(e.gear) : undefined, outfitTotals(h, e.outfits));
+  });
+}
 
 // Suggests formations from owned heroes, one formation at a time: for each
 // faction, pick its best team (see pickTeam, topped up from other factions if it
 // has fewer than five), then keep the faction whose team scores highest. Each
 // same-faction hero adds 5% to the score, so a full faction team beats a slightly
-// stronger mixed one. Heroes are used once. Equipment can move from hero to hero,
-// so heroes are ranked without it (outfits stay, they belong to the hero);
-// gearPlan then hands the equipment out.
+// stronger mixed one. Heroes are used once, ranked as rankPool ranks them.
 export function suggestFormations(roster, count = FORMATIONS) {
-  const pool = HEROES.filter((h) => roster.heroes[h.id]?.owned).map((h) => {
-    const e = roster.heroes[h.id];
-    return candidate(h, e.now, undefined, outfitTotals(h, e.outfits));
-  });
+  const pool = rankPool(roster);
   const used = new Set();
   const out = [];
   for (let f = 0; f < count; f++) {
@@ -476,18 +485,16 @@ export function suggestFormations(roster, count = FORMATIONS) {
 // Why each formation looks the way it does, for the formations as they stand
 // (suggested or placed by hand). For formation n, the heroes left are the owned
 // heroes not in formations 1..n-1. `options` is each faction's best team from
-// them, scored the way suggestFormations scores it (power without equipment,
-// +5% per hero of the faction), best first; `pick` is the planner's choice.
-// Each placed hero gets a reason code and its rank among the heroes left of its
-// faction and group (defense, or attack and support), by power. `bench` lists
-// owned heroes in no formation, with why.
+// them, scored the way suggestFormations scores it (rankPool's power, +5% per
+// hero of the faction), best first; `pick` is the planner's choice. Each placed
+// hero gets a reason code and its rank among the heroes left of its faction and
+// group (defense, or attack and support), by power; `gear` is the part of that
+// power from equipment (0 unless withGear). `bench` lists owned heroes in no
+// formation, with why.
 const groupOf = (hero) => (hero.role === "defense" ? "defense" : "other");
 
 export function explainFormations(roster) {
-  const cand = new Map(HEROES.filter((h) => roster.heroes[h.id]?.owned).map((h) => {
-    const e = roster.heroes[h.id];
-    return [h.id, candidate(h, e.now, undefined, outfitTotals(h, e.outfits))];
-  }));
+  const cand = new Map(rankPool(roster).map((x) => [x.id, x]));
   const byPower = (a, b) => b.power - a.power || a.id.localeCompare(b.id);
   const used = new Set();
   const formations = roster.formations.map((ids, n) => {
@@ -515,7 +522,7 @@ export function explainFormations(roster) {
       else reason = group === "defense" ? "back-defense" : "back-attack";
       const rank = 1 + peers.filter((y) => y.power > x.power).length;
       const tied = peers.filter((y) => y.power === x.power).length > 1;
-      return { id, row: front ? "front" : "back", group, power: x.power, def: x.def, rank, tied, of: peers.length, reason };
+      return { id, row: front ? "front" : "back", group, power: x.power, gear: x.gear, def: x.def, rank, tied, of: peers.length, reason };
     });
     const pick = options[0] ?? null;
     const out = {
@@ -535,14 +542,14 @@ export function explainFormations(roster) {
   const mains = formations.map((f) => f.current.faction);
   const bench = [...cand.values()].filter((x) => !used.has(x.id)).sort(byPower).map((x) => {
     const n = mains.indexOf(x.hero.faction);
-    if (n < 0) return { id: x.id, power: x.power, reason: "faction" };
+    if (n < 0) return { id: x.id, power: x.power, gear: x.gear, reason: "faction" };
     const group = groupOf(x.hero);
     const f = roster.formations[n].filter(Boolean);
     const stronger = f.filter((id) => groupOf(HERO_BY_ID[id]) === group && cand.get(id).power >= x.power).length;
     const reason = f.length < FORMATION_SIZE ? "room" : stronger ? "outranked" : "weaker-pick";
-    return { id: x.id, power: x.power, reason, n, group, stronger };
+    return { id: x.id, power: x.power, gear: x.gear, reason, n, group, stronger };
   });
-  return { formations, bench };
+  return { formations, bench, withGear: !!roster.withGear };
 }
 
 // The strongest five of each faction with every hero fully upgraded (no

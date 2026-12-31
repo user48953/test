@@ -28,6 +28,9 @@ const ui = {
   invMessage: "",
   planMessage: "",
   undo: null, // { before, after } snapshots of gear and bag around the last applied plan
+  formMessage: "",
+  formAt: "", // the formations the message is about; it hides once they change
+  formUndo: null, // { before, after } snapshots of the formations and the equipment setting
 };
 
 const ROLE = { attack: "Attack", defense: "Defense", support: "Support" };
@@ -599,7 +602,7 @@ function planPanel(roster, change) {
       el("div", { class: "tank-actions" },
         el("button", {
           type: "button", class: "btn primary", id: "plan-suggest", disabled: !HEROES.some((h) => roster.heroes[h.id]?.owned),
-          onclick: () => change((r) => (r.formations = suggestFormations(r))),
+          onclick: () => change((r) => suggestInto(r, formSnapshot(r), "Formations suggested.")),
         }, "Suggest formations")),
       rules);
   }
@@ -727,34 +730,77 @@ function planWhy(f, plan) {
 
 // ---------- formations ----------
 
+const formSnapshot = (roster) => JSON.stringify({ formations: roster.formations, withGear: roster.withGear });
+
+// Runs the planner into the formations, says how many places changed and keeps
+// `before` (a formSnapshot) for Undo.
+function suggestInto(r, before, lead) {
+  const old = JSON.parse(before);
+  const was = old.formations.flat();
+  r.formations = suggestFormations(r);
+  const changed = r.formations.flat().filter((id, i) => id !== was[i]).length;
+  ui.formUndo = changed || old.withGear !== r.withGear ? { before, after: formSnapshot(r) } : null;
+  ui.formMessage = `${lead} ${changed ? `${changed} of ${FORMATIONS * FORMATION_SIZE} places changed.` : "The lineups stay the same."}`;
+  ui.formAt = formSnapshot(r);
+}
+
 function formationPanel(roster, change) {
   const owned = HEROES.filter((h) => roster.heroes[h.id]?.owned);
   const used = new Map();
   roster.formations.forEach((f, n) => f.forEach((id) => id && used.set(id, n)));
   const ex = explainFormations(roster);
+  const canUndo = ui.formUndo && ui.formUndo.after === formSnapshot(roster);
+  const undo = () => change((r) => {
+    const s = JSON.parse(ui.formUndo.before);
+    const setting = s.withGear !== r.withGear;
+    r.formations = s.formations;
+    r.withGear = s.withGear;
+    ui.formUndo = null;
+    ui.formMessage = `Undone: the formations${setting ? " and the equipment setting" : ""} are back as they were.`;
+    ui.formAt = formSnapshot(r);
+  });
   return el("section", { class: "panel", "data-fold-key": "heroes-formations" },
     el("div", { class: "panel-head" },
       el("h2", {}, "Formations"),
       el("p", { class: "panel-sub" }, "Two heroes in front, three behind. Each hero can stand in one formation.")),
+    el("label", { class: "check form-gear", for: "form-gear" },
+      el("input", {
+        type: "checkbox", id: "form-gear", checked: roster.withGear, disabled: !owned.length,
+        onchange: (e) => change((r) => {
+          const before = formSnapshot(r);
+          r.withGear = e.target.checked;
+          suggestInto(r, before, r.withGear
+            ? "Counting equipment: formations re-suggested from each hero's power plus the equipment they wear."
+            : "Not counting equipment: formations re-suggested from hero power alone.");
+        }),
+      }),
+      el("span", {}, "Count the equipment each hero wears"),
+      el("small", { class: "muted" }, roster.withGear
+        ? "On: heroes are ranked by their own power plus the equipment they wear now, so a well-equipped hero can win a place over a stronger one with poor gear. Changing this re-suggests the formations."
+        : "Off: heroes are ranked without equipment, since pieces can move between heroes, and the equipment plan below hands the pieces out. Turn it on to rank by hero + equipment as worn now; the formations are re-suggested.")),
     el("div", { class: "tank-actions" },
       el("button", {
         type: "button", class: "btn primary", id: "form-suggest", disabled: !owned.length,
-        onclick: () => change((r) => {
-          r.formations = suggestFormations(r);
-          ui.message = "";
-        }),
+        onclick: () => change((r) => suggestInto(r, formSnapshot(r), "Formations suggested.")),
       }, "Suggest from my heroes"),
       el("button", {
         type: "button", class: "btn", id: "form-clear", disabled: !used.size,
-        onclick: () => change((r) => (r.formations = Array.from({ length: FORMATIONS }, () => Array(FORMATION_SIZE).fill(null)))),
+        onclick: () => change((r) => {
+          ui.formUndo = { before: formSnapshot(r) };
+          r.formations = Array.from({ length: FORMATIONS }, () => Array(FORMATION_SIZE).fill(null));
+          ui.formUndo.after = ui.formAt = formSnapshot(r);
+          ui.formMessage = "Formations cleared.";
+        }),
       }, "Clear formations"),
+      canUndo ? el("button", { type: "button", class: "btn", id: "form-undo", onclick: undo }, "Undo") : null,
+      ui.formMessage && ui.formAt === formSnapshot(roster) ? el("p", { class: "plan-message", role: "status", id: "form-message" }, ui.formMessage) : null,
       owned.length ? null : el("p", { class: "muted small-note" }, "Tick the heroes you own in the roster to fill formations.")),
-    el("div", { class: "form-grid" }, ...roster.formations.map((ids, n) => formationCard(roster, ids, n, owned, used, change, ex.formations[n]))),
+    el("div", { class: "form-grid" }, ...roster.formations.map((ids, n) => formationCard(roster, ids, n, owned, used, change, ex.formations[n], ex.withGear))),
     benchWhy(ex),
     referenceLineups());
 }
 
-function formationCard(roster, ids, n, owned, used, change, why) {
+function formationCard(roster, ids, n, owned, used, change, why, withGear) {
   const { main, count } = lineupFaction(ids);
   const notes = lineupNotes(roster, ids);
   const power = ids.filter(Boolean).reduce((s, id) => s + heroNow(roster, id).power.total, 0);
@@ -783,11 +829,11 @@ function formationCard(roster, ids, n, owned, used, change, why) {
       main ? el("span", { class: `chip f-${main}` }, `${count[main]}× ${FACTIONS[main].name}`) : null),
     el("div", { class: "form-row" }, ...[0, 1].map(slot)),
     el("div", { class: "form-row" }, ...[2, 3, 4].map(slot)),
-    power ? el("p", { class: "small-note" }, `${compact(power)} hero power`) : null,
+    power ? el("p", { class: "small-note" }, `${compact(power)} hero power, equipment included`) : null,
     main ? el("p", { class: "small-note" },
       `${FACTIONS[main].troop} troops beat ${FACTIONS[COUNTERS[main]].troop}s and lose to ${FACTIONS[counteredBy(main)].troop}s.`) : null,
     notes.length ? el("ul", { class: "form-notes" }, ...notes.map((x) => el("li", { class: x.kind === "warn" ? "warn-note" : x.kind === "good" ? "good-note" : "muted" }, x.text))) : null,
-    formationWhy(why));
+    formationWhy(why, withGear));
 }
 
 // ---------- why: formations ----------
@@ -821,7 +867,7 @@ function heroWhy(f, h, i) {
       text = `a defense hero, and defense heroes hold the front row, where enemies strike first. ${rankLine(h, `${own} defense hero`, `${own} defense heroes`)}`;
       break;
     case "front-fill":
-      text = `${F} had ${left.defense ? `only ${plural(left.defense, "defense hero", "defense heroes")}` : "no defense heroes"} left, so the sturdiest of the rest (DEF ${fmt.format(h.def)}) holds this front spot. A defense hero would hold it better.`;
+      text = `${F} had ${left.defense ? `only ${plural(left.defense, "defense hero", "defense heroes")}` : "no defense heroes"} left, so the sturdiest of the rest (DEF ${fmt.format(h.def)}${h.gear ? ", equipment included" : ""}) holds this front spot. A defense hero would hold it better.`;
       break;
     case "back-attack":
       text = `${ROLE[hero.role].toLowerCase()} heroes ${hero.role === "support" ? "back the team up" : "deal the damage"} from the back row. ${rankLine(h, `${own} attack or support hero`, `${own} attack and support heroes`)}`;
@@ -836,10 +882,13 @@ function heroWhy(f, h, i) {
       text = `from ${own}, placed by hand: ${listNames(f.spare.slice(0, 3))}${f.spare.length > 3 ? " and others" : ""} from ${F} ${f.spare.length === 1 ? "is" : "are"} still free, and would add to the faction bonus.`;
   }
   const where = i < FRONT ? `Front ${i + 1}` : `Back ${i - FRONT + 1}`;
-  return el("li", {}, el("b", {}, `${where} · ${hero.name}`), ` (${ROLE[hero.role]}, ${compact(h.power)} power): `, text);
+  return el("li", {}, el("b", {}, `${where} · ${hero.name}`), ` (${ROLE[hero.role]}, ${powerText(h)}): `, text);
 }
 
-function formationWhy(f) {
+// "1.2M power" or "1.2M power: 800k hero + 400k equipment".
+const powerText = (h) => `${compact(h.power)} power${h.gear ? `: ${compact(h.power - h.gear)} hero + ${compact(h.gear)} equipment` : ""}`;
+
+function formationWhy(f, withGear) {
   if (!f || !f.heroes.some(Boolean) || !f.current.faction) return null;
   const main = f.current.faction;
   const F = FACTIONS[main].name;
@@ -852,7 +901,7 @@ function formationWhy(f) {
   const mixed = f.current.same <= 1 && placed > 1;
   const intro = mixed
     ? `A mixed team: no faction has enough heroes left (${f.n ? "after earlier formations" : "among yours"}) for a team of its own, so the planner takes the strongest heroes left, defense heroes in front.${ties > 1 ? ` The faction teams all score the same, so the faction shown is just the first in the planner's order.` : ""}`
-    : `Built around ${F}. For each faction the planner builds its best team from the heroes left (${f.n ? "those not in earlier formations" : "all your heroes"}) and scores it: power without equipment × (1 + ${FACTION_SCORE * 100}% per hero of that faction). ${F} scores highest${ties > 1 ? ` (tied; the planner keeps the first in its order)` : ""}.`;
+    : `Built around ${F}. For each faction the planner builds its best team from the heroes left (${f.n ? "those not in earlier formations" : "all your heroes"}) and scores it: power ${withGear ? "with the equipment each hero wears" : "without equipment"} × (1 + ${FACTION_SCORE * 100}% per hero of that faction). ${F} scores highest${ties > 1 ? ` (tied; the planner keeps the first in its order)` : ""}.`;
   return foldDetails(`why-form-${f.n}`, "Why this lineup", { class: "why", id: `why-form-${f.n}` },
     el("p", { class: "small-note" },
       f.matches ? intro : `This lineup was changed by hand. It leans on ${F} (${f.current.same} of ${placed}). Here is how the planner scores the options from the heroes left:`,
@@ -864,7 +913,9 @@ function formationWhy(f) {
     !f.matches ? el("p", { class: "small-note" }, `This lineup: ${compact(f.current.power)} × ${bonus(f.current.same)} = ${compact(f.current.score)}.`,
       pick ? ` The planner would put ${listNames(pick.ids.slice(0, FRONT).filter(Boolean))} in front and ${listNames(pick.ids.slice(FRONT).filter(Boolean))} behind.` : "") : null,
     el("ul", { class: "why-list" }, ...f.heroes.map((h, i) => (h ? heroWhy(f, h, i) : null))),
-    el("p", { class: "muted small-note" }, "Power here leaves out equipment, which can move between heroes (see the equipment plan); outfits count. The 5% per hero is one guide's estimate of the faction bonus."));
+    el("p", { class: "muted small-note" }, withGear
+      ? "Power here counts the equipment each hero wears now, and outfits. The equipment plan below may move pieces; after applying it, suggest again to re-check. The 5% per hero is one guide's estimate of the faction bonus."
+      : "Power here leaves out equipment, which can move between heroes (see the equipment plan); outfits count. Tick “Count the equipment each hero wears” to rank with it. The 5% per hero is one guide's estimate of the faction bonus."));
 }
 
 // Owned heroes in no formation, and why.
@@ -878,7 +929,7 @@ function benchWhy(ex) {
     else if (b.reason === "room") text = `Formation ${b.n + 1} (${F}) has an empty slot: Suggest from my heroes would fill it.`;
     else if (b.reason === "weaker-pick") text = `Formation ${b.n + 1} (${F}) was set by hand and leaves out this stronger hero; Suggest from my heroes would reconsider.`;
     else text = `No formation is built around ${F}: the other factions' teams scored higher, and alone in another faction's team this hero adds no faction bonus.`;
-    return el("li", {}, el("b", {}, hero.name), ` (${F}, ${ROLE[hero.role]}, ${compact(b.power)} power): `, text);
+    return el("li", {}, el("b", {}, hero.name), ` (${F}, ${ROLE[hero.role]}, ${powerText(b)}): `, text);
   };
   return foldDetails("why-bench", `Heroes not in a formation (${ex.bench.length})`, { class: "why", id: "why-bench" },
     el("ul", { class: "why-list" }, ...ex.bench.map(line)));

@@ -96,16 +96,22 @@ their real names, links, level counts, costs, bonuses and power.
   order: a step that needs a level or promotion first stays locked until then.
 - **Formations**: three formations, two heroes in front and three behind.
   **Suggest from my heroes** fills them: for each formation it tries each faction's
-  best team (two defense heroes in front, three attack or support behind, by power
-  without equipment, since equipment can move between heroes; topped up from other
-  factions if needed), counts each same-faction hero as 5%
-  extra and keeps the best; each hero is used once. Each formation shows its main
+  best team (two defense heroes in front, three attack or support behind, by power;
+  topped up from other factions if needed), counts each same-faction hero as 5%
+  extra and keeps the best; each hero is used once. By default power leaves out
+  equipment, since pieces can move between heroes and the equipment plan hands
+  them out afterwards. Tick **Count the equipment each hero wears** to rank by
+  each hero's power plus the equipment they wear now (and the front row by DEF
+  with it); ticking or unticking re-suggests the formations, says how many places
+  changed, and offers **Undo** (as do Suggest and Clear). The setting is saved
+  with the account. Each formation shows its main
   faction, the troops to send, what they beat and lose to, and warnings (attack
   heroes in front, empty slots, mixed factions). A reference table lists each
   faction's strongest five with every hero fully upgraded. **Why this lineup**
   (under each formation) shows the planner's working: each faction's best team
   from the heroes left, its power, how many of its heroes share the faction and
-  its score (power × 1.05 per matching hero), which one won and, when a team
+  its score (power × 1.05 per matching hero; with equipment counted, each hero's
+  power is split into hero and equipment parts), which one won and, when a team
   with more raw power lost, why; then a line per hero on why it stands where it
   does (defense heroes hold the front, attackers deal damage from the back, its
   rank among its faction's heroes left, or why a hero from another faction
@@ -233,7 +239,7 @@ moving and editing pieces without losing or copying any), the equipment plan
 (best pieces to formation 1, guns to attackers, armor to defenders, equal pieces
 staying put), the explanations behind formations and the plan (faction scores,
 each hero's reason and rank, the bench, the order heroes are served per slot),
-formation suggestions and that
+formation suggestions with and without equipment counted, and that
 saved data is cleaned on load.
 
 ## Where the data comes from

@@ -430,6 +430,33 @@ test("formation suggestions rank heroes without their movable equipment", () => 
   r.heroes.sophia.gear = [1, 2, 3, 4].map(() => ({ q: 5, lv: 50, pr: 30, my: 6 }));
   const [first] = suggestFormations(r);
   assert.ok(!first.includes("sophia"));
+  assert.equal(r.withGear, false, "off by default");
+});
+
+test("with equipment counted, a well-equipped hero can win a place", () => {
+  const r = emptyRoster();
+  ["bella", "katrina", "licia", "yu_chan", "selena"].forEach((id) => ownHero(r, id, 60, 20));
+  ownHero(r, "sophia", 10, 0);
+  r.heroes.sophia.gear = [1, 2, 3, 4].map(() => ({ q: 5, lv: 50, pr: 30, my: 6 }));
+  r.withGear = true;
+  const [first] = suggestFormations(r);
+  // Sophia (attack) now outranks Selena, the weakest Blood Rose attacker, and leads the back row.
+  assert.deepEqual(first, ["bella", "katrina", "sophia", "licia", "yu_chan"]);
+  r.formations = [first, Array(5).fill(null), Array(5).fill(null)];
+  const ex = explainFormations(r);
+  assert.equal(ex.withGear, true);
+  const sophia = ex.formations[0].heroes[2];
+  const gear = gearTotals(r.heroes.sophia.gear).power;
+  assert.equal(sophia.gear, gear);
+  assert.equal(sophia.power, heroNow(r, "sophia").power.total, "ranked by hero + equipment, as worn");
+  assert.deepEqual([sophia.rank, sophia.of], [1, 4]);
+  assert.deepEqual(ex.bench.map((b) => [b.id, b.reason, b.gear]), [["selena", "outranked", 0]]);
+  // Off again: the same lineup is now a hand-made one, and Sophia's power drops to her own.
+  r.withGear = false;
+  const off = explainFormations(r);
+  assert.equal(off.formations[0].matches, false);
+  assert.equal(off.formations[0].heroes[2].gear, 0);
+  assert.equal(off.formations[0].heroes[2].power, heroNow(r, "sophia").power.total - gear);
 });
 
 test("saved bags are cleaned on load", () => {
@@ -449,6 +476,13 @@ test("saved bags are cleaned on load", () => {
   assert.equal(r.bag[0].id, 3);
   assert.deepEqual(loadRoster({ heroes: {} }).bag, []);
   assert.deepEqual(emptyRoster().bag, []);
+});
+
+test("the count-equipment setting is saved; older or odd saves leave it off", () => {
+  assert.equal(loadRoster({ heroes: {}, withGear: true }).withGear, true);
+  assert.equal(loadRoster({ heroes: {} }).withGear, false);
+  assert.equal(loadRoster({ heroes: {}, withGear: "yes" }).withGear, false);
+  assert.equal(emptyRoster().withGear, false);
 });
 
 // ---------- explanations ----------
