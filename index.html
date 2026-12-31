@@ -544,6 +544,59 @@ abbr.est { text-decoration: none; cursor: help; color: var(--muted); margin-righ
 .form-pick select { flex: 1; min-width: 0; height: 32px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 0 4px; }
 .form-notes { margin: 0; padding-left: 18px; font-size: var(--step--1); display: grid; gap: 2px; }
 .guide-list { margin: 0; padding-left: 18px; display: grid; gap: 6px; max-width: 80ch; }
+/* Equipment inventory and plan */
+.inv-lede { max-width: 80ch; margin: 0 0 12px; }
+.inv-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 10px 16px; margin-bottom: 10px; }
+.inv-bar .seg { flex-wrap: wrap; }
+.inv-bar .seg button { padding: 6px 10px; }
+.inv-add { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.inv-add select, .inv-table select, .hero-gear .hfield select { height: 32px; max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 0 4px; }
+.inv-scroll { position: relative; max-height: 640px; overflow: auto; }
+.inv-row > td:first-child { border-left: 3px solid var(--qc, var(--line)); padding-left: 8px; }
+.inv-piece, .plan-piece, .plan-hero { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.inv-piece .gear-icon, .plan-piece .gear-icon { width: 36px; height: 36px; }
+.inv-piece .gear-icon img, .plan-piece .gear-icon img { width: 32px; height: 32px; }
+.inv-piece .gear-title { min-width: 140px; }
+.inv-lv, .inv-act { white-space: nowrap; }
+.inv-stats { min-width: 200px; }
+.inv-table select { width: 200px; }
+.inv-act .btn + .btn { margin-left: 6px; }
+.inv-editor > td { background: var(--sunken); padding: 10px; }
+.inv-editor .gear-slot { max-width: 440px; }
+.plan-grid { display: grid; gap: 12px; margin-top: 12px; }
+.plan-card .gear-head { margin-bottom: 4px; }
+.plan-table tbody th { text-transform: none; letter-spacing: 0; font-size: inherit; color: inherit; font-weight: 400; padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); }
+.plan-table tbody tr:last-child th { border-bottom: 0; }
+.plan-cell { min-width: 112px; }
+.plan-cell .gear-title { white-space: nowrap; }
+.plan-cell.is-move .gear-icon { box-shadow: 0 0 0 2px var(--good); }
+.plan-rules { margin-top: 14px; }
+.plan-rules summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
+.gear-slot .hfield { grid-template-columns: minmax(0, 1fr); }
+.gear-slot .hfield select { width: 100%; }
+.inv-unit { display: none; }
+/* Phones: each piece and each planned hero becomes a small stacked card. */
+@media (max-width: 560px) {
+  .inv-table thead, .plan-table thead { display: none; }
+  .inv-table, .inv-table tbody, .plan-table, .plan-table tbody { display: block; }
+  .inv-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "what power" "lv lv" "stats stats" "wear act"; gap: 6px 10px; padding: 10px 0 10px 10px; border-left: 3px solid var(--qc, var(--line)); border-bottom: 1px solid var(--line); }
+  .inv-row > td { display: block; padding: 0; border: 0; }
+  .inv-row > td:first-child { border-left: 0; padding-left: 0; }
+  .inv-what { grid-area: what; } .inv-power { grid-area: power; } .inv-lv { grid-area: lv; } .inv-stats { grid-area: stats; min-width: 0; } .inv-wear { grid-area: wear; } .inv-act { grid-area: act; }
+  .inv-unit { display: inline; }
+  .inv-piece .gear-title { min-width: 0; }
+  .inv-table select { width: 100%; }
+  .inv-editor { display: block; }
+  .inv-editor > td { display: block; }
+  .plan-table tbody tr { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .plan-table tbody tr:last-child { border-bottom: 0; }
+  .plan-table tbody th, .plan-table tbody td { display: block; padding: 0; border: 0; }
+  .plan-table tbody th { grid-column: 1 / -1; }
+  .plan-table .plan-cell { grid-column: span 3; min-width: 0; }
+  .plan-table td.num { grid-column: span 2; text-align: left; }
+  .plan-table td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 0.7rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 2px; }
+  .plan-cell .gear-title { white-space: normal; }
+}
 @media (max-width: 520px) {
   .hero-detail-top { grid-template-columns: minmax(0, 1fr); }
   .hero-figure { width: min(200px, 60vw); justify-self: center; }
@@ -839,7 +892,7 @@ footer p { max-width: 75ch; margin: 0; }
     <div>
       <div class="eyebrow">Laboratory planner</div>
       <h1>Last Z <span>Research</span> Simulator</h1>
-      <p class="lede">Plan or simulate how your Laboratory works through every research tree, with the research, costs and bonuses published by Last Z community sites. Change your income, speedups and research order and see how many days each tree takes. Plan your tank's blueprints, wrenches, forms, exterior modules and tactical plugins, and your heroes' stats, gear, outfits and formations.</p>
+      <p class="lede">Plan or simulate how your Laboratory works through every research tree, with the research, costs and bonuses published by Last Z community sites. Change your income, speedups and research order and see how many days each tree takes. Plan your tank's blueprints, wrenches, forms, exterior modules and tactical plugins, and your heroes' stats, equipment, outfits and formations, with a plan for which hero should wear which piece.</p>
     </div>
     <div class="top-side">
       <div class="stamp">Timers estimated · tune in the settings</div>

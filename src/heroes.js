@@ -318,10 +318,11 @@ export function forgeBlocker(piece) {
 
 // ---------- the saved roster ----------
 
-// Saved state: per hero `{owned, now, goal, gear: [4 pieces], outfits: [ids]}`, plus formations
-// as hero ids (null for an empty slot), front row first.
+// Saved state: per hero `{owned, now, goal, gear: [4 pieces], outfits: [ids]}`, formations
+// as hero ids (null for an empty slot), front row first, and `bag`: spare pieces
+// nobody wears, `{id, slot, q, lv, pr, my}`.
 export function emptyRoster() {
-  return { heroes: {}, formations: Array.from({ length: FORMATIONS }, () => Array(FORMATION_SIZE).fill(null)) };
+  return { heroes: {}, formations: Array.from({ length: FORMATIONS }, () => Array(FORMATION_SIZE).fill(null)), bag: [] };
 }
 
 export function heroEntry(roster, id) {
@@ -344,6 +345,7 @@ export function loadRoster(saved) {
       outfits: hero.outfits.map((o) => o.id).filter((id) => Array.isArray(s.outfits) && s.outfits.includes(id)),
     };
   }
+  out.bag = cleanBag(saved.bag);
   const seen = new Set();
   (saved.formations || []).slice(0, FORMATIONS).forEach((f, n) => {
     out.formations[n] = Array.from({ length: FORMATION_SIZE }, (_, i) => {
@@ -437,11 +439,13 @@ const candidate = (hero, progress, gear, outfits = { atk: 0, power: 0 }) => {
 // faction, pick its best team (see pickTeam, topped up from other factions if it
 // has fewer than five), then keep the faction whose team scores highest. Each
 // same-faction hero adds 5% to the score, so a full faction team beats a slightly
-// stronger mixed one. Heroes are used once.
+// stronger mixed one. Heroes are used once. Equipment can move from hero to hero,
+// so heroes are ranked without it (outfits stay, they belong to the hero);
+// gearPlan then hands the equipment out.
 export function suggestFormations(roster, count = FORMATIONS) {
   const pool = HEROES.filter((h) => roster.heroes[h.id]?.owned).map((h) => {
     const e = roster.heroes[h.id];
-    return candidate(h, e.now, gearTotals(e.gear), outfitTotals(h, e.outfits));
+    return candidate(h, e.now, undefined, outfitTotals(h, e.outfits));
   });
   const used = new Set();
   const out = [];
@@ -473,6 +477,226 @@ export function idealLineups() {
     const team = pickTeam(own, []);
     return { faction, ids: team.ids, power: team.power };
   });
+}
+
+// ---------- equipment inventory ----------
+
+export const BAG_MAX = 200; // spare pieces you can add by hand
+const BAG_KEEP = 1000; // the most a saved bag keeps (applying a plan can add to it)
+export const ATK_SLOTS = [1, 2]; // Firearms and Helmet lean to ATK; Armor and Combat Boots to DEF
+
+const bagPiece = ({ q, lv, pr, my }) => ({ q, lv, pr, my });
+
+function cleanBag(saved) {
+  if (!Array.isArray(saved)) return [];
+  const ids = new Set();
+  const out = [];
+  for (const p of saved.slice(0, BAG_KEEP)) {
+    const slot = Number(p?.slot);
+    if (!Number.isInteger(slot) || slot < 1 || slot > SLOTS) continue;
+    const piece = cleanPiece(slot, p);
+    if (!piece.q) continue;
+    let id = Number.isInteger(p.id) && p.id > 0 && !ids.has(p.id) ? p.id : 0;
+    out.push({ id, slot, ...piece });
+    if (id) ids.add(id);
+  }
+  let next = Math.max(0, ...ids) + 1;
+  for (const p of out) if (!p.id) p.id = next++;
+  return out;
+}
+
+const nextBagId = (roster) => Math.max(0, ...roster.bag.map((p) => p.id)) + 1;
+
+// Every piece you have: worn by an owned hero (key `h-<hero>-<slot>`) or spare
+// in the bag (key `b-<id>`), with its stats and power.
+export function inventory(roster) {
+  const out = [];
+  for (const h of HEROES) {
+    const e = roster.heroes[h.id];
+    if (!e?.owned) continue;
+    e.gear.forEach((p, i) => {
+      if (p.q) out.push({ key: `h-${h.id}-${i + 1}`, slot: i + 1, piece: p, wearer: h.id });
+    });
+  }
+  for (const p of roster.bag ?? []) out.push({ key: `b-${p.id}`, slot: p.slot, piece: bagPiece(p), wearer: null });
+  return out.map((x) => ({ ...x, stats: pieceStats(x.slot, x.piece) }));
+}
+
+export function inventoryTotals(roster) {
+  const all = inventory(roster);
+  const worn = all.filter((x) => x.wearer).length;
+  return { count: all.length, worn, spare: all.length - worn, power: all.reduce((s, x) => s + x.stats.power, 0) };
+}
+
+// Adds a spare piece; returns its key, or null when the bag is full.
+export function addSpare(roster, slot, piece) {
+  roster.bag ??= [];
+  if (roster.bag.length >= BAG_MAX) return null;
+  const clean = cleanPiece(slot, piece);
+  if (!clean.q) return null;
+  const id = nextBagId(roster);
+  roster.bag.push({ id, slot, ...clean });
+  return `b-${id}`;
+}
+
+// Finds a piece by key: where it lives, so it can be changed or moved.
+function locate(roster, key) {
+  const m = /^h-(.+)-([1-4])$/.exec(key);
+  if (m) {
+    const e = roster.heroes[m[1]];
+    const slot = Number(m[2]);
+    return e?.gear[slot - 1]?.q ? { slot, wearer: m[1], piece: e.gear[slot - 1] } : null;
+  }
+  const b = /^b-(\d+)$/.exec(key);
+  const i = b ? (roster.bag ?? []).findIndex((p) => p.id === Number(b[1])) : -1;
+  return i >= 0 ? { slot: roster.bag[i].slot, wearer: null, index: i, piece: bagPiece(roster.bag[i]) } : null;
+}
+
+// Changes a piece's quality, level, promotion or forge, wherever it is.
+export function setInventoryPiece(roster, key, patch) {
+  const at = locate(roster, key);
+  if (!at) return;
+  const piece = cleanPiece(at.slot, { ...at.piece, ...patch });
+  if (at.wearer) roster.heroes[at.wearer].gear[at.slot - 1] = piece;
+  else if (piece.q) Object.assign(roster.bag[at.index], piece);
+  else roster.bag.splice(at.index, 1);
+}
+
+export function removeSpare(roster, key) {
+  const at = locate(roster, key);
+  if (at && !at.wearer) roster.bag.splice(at.index, 1);
+}
+
+// Puts a piece on an owned hero (whose piece in that slot goes to the bag), or in
+// the bag when `heroId` is null. Returns the piece's new key.
+export function wearPiece(roster, key, heroId) {
+  const at = locate(roster, key);
+  if (!at || at.wearer === heroId) return key;
+  if (heroId && !roster.heroes[heroId]?.owned) return key;
+  if (at.wearer) roster.heroes[at.wearer].gear[at.slot - 1] = emptyPiece();
+  else roster.bag.splice(at.index, 1);
+  if (!heroId) {
+    const id = nextBagId(roster);
+    roster.bag.push({ id, slot: at.slot, ...at.piece });
+    return `b-${id}`;
+  }
+  const old = roster.heroes[heroId].gear[at.slot - 1];
+  if (old.q) roster.bag.push({ id: nextBagId(roster), slot: at.slot, ...old });
+  roster.heroes[heroId].gear[at.slot - 1] = { ...at.piece };
+  return `h-${heroId}-${at.slot}`;
+}
+
+// ---------- the equipment plan ----------
+
+// Who should wear what in your formations. Every piece you have (worn or spare)
+// is ranked by power, slot by slot. Formation 1 takes the best pieces, then 2,
+// then 3 (the first formation attacks and defends first). Inside a formation,
+// Firearms and Helmets (mostly ATK) go to attack heroes first, then support,
+// then defense; Armor and Combat Boots (mostly DEF) to defense heroes first, then
+// support, then attack. Ties go to the hero with the higher ATK (or DEF) of
+// their own. Between equal pieces, a hero keeps the one already worn, and spares
+// are used before pieces other heroes wear. Heroes outside the formations keep
+// whatever nobody in a formation needs.
+const ROLE_RANK = { atk: { attack: 0, support: 1, defense: 2 }, def: { defense: 0, support: 1, attack: 2 } };
+
+export function gearPlan(roster) {
+  const pieces = inventory(roster);
+  const formations = roster.formations.map((f) => f.filter((id) => id && roster.heroes[id]?.owned));
+  const placed = new Set(formations.flat());
+  const taken = new Set();
+  const assigned = new Map(formations.flat().map((id) => [id, Array(SLOTS).fill(null)]));
+  // Prefer, among equal pieces: the hero's own, a spare, one off a hero outside the formations, then the rest.
+  const moveCost = (x, id) => (x.wearer === id ? 0 : !x.wearer ? 1 : !placed.has(x.wearer) ? 2 : 3);
+  formations.forEach((ids) => {
+    if (!ids.length) return;
+    const own = (id) => heroStats(HERO_BY_ID[id], roster.heroes[id].now);
+    for (let slot = 1; slot <= SLOTS; slot++) {
+      const kind = ATK_SLOTS.includes(slot) ? "atk" : "def";
+      const order = [...ids].sort((a, b) => ROLE_RANK[kind][HERO_BY_ID[a].role] - ROLE_RANK[kind][HERO_BY_ID[b].role]
+        || own(b)[kind] - own(a)[kind] || a.localeCompare(b));
+      const inThis = (x) => (x.wearer && ids.includes(x.wearer) ? 0 : !x.wearer ? 1 : !placed.has(x.wearer) ? 2 : 3);
+      const pool = pieces.filter((x) => x.slot === slot && !taken.has(x.key))
+        .sort((a, b) => b.stats.power - a.stats.power || inThis(a) - inThis(b) || a.key.localeCompare(b.key))
+        .slice(0, ids.length);
+      for (const id of order) {
+        if (!pool.length) break;
+        const top = pool[0].stats.power;
+        let best = 0;
+        pool.forEach((x, i) => {
+          if (x.stats.power === top && moveCost(x, id) < moveCost(pool[best], id)) best = i;
+        });
+        const [x] = pool.splice(best, 1);
+        taken.add(x.key);
+        assigned.get(id)[slot - 1] = x;
+      }
+    }
+  });
+  let changes = 0;
+  const dest = new Map();
+  for (const [id, slots] of assigned) for (const x of slots) if (x) dest.set(x.key, id);
+  const off = []; // pieces taken off formation heroes that nobody in a formation gets
+  for (const x of pieces) if (x.wearer && placed.has(x.wearer) && !taken.has(x.key)) off.push(x);
+  const plan = formations.map((ids, n) => {
+    const heroes = ids.map((id) => {
+      const hero = HERO_BY_ID[id];
+      const e = roster.heroes[id];
+      const slots = assigned.get(id).map((x, i) => {
+        const had = e.gear[i];
+        if (!x) {
+          if (had.q) changes++;
+          return null;
+        }
+        const move = x.wearer === id ? "keep" : x.wearer ? "hero" : "bag";
+        if (move !== "keep") changes++;
+        return { key: x.key, slot: x.slot, piece: x.piece, power: x.stats.power, from: x.wearer, move };
+      });
+      // Where each piece the hero wears now goes, if it leaves: another hero's id, or "bag".
+      const away = e.gear.map((p, i) => {
+        const to = p.q ? dest.get(`h-${id}-${i + 1}`) ?? "bag" : id;
+        return to === id ? null : to;
+      });
+      const before = heroNow(roster, id);
+      const gear = gearTotals(slots.map((x) => (x ? x.piece : emptyPiece())));
+      const stats = heroStats(hero, e.now, gear, before.outfits.atk);
+      const power = heroPower(hero, e.now, gear.power, before.outfits.power).total;
+      return { id, slots, away, before: { atk: before.stats.atk, def: before.stats.def, power: before.power.total }, after: { atk: stats.atk, def: stats.def, power } };
+    });
+    return {
+      n,
+      heroes,
+      before: heroes.reduce((s, h) => s + h.before.power, 0),
+      after: heroes.reduce((s, h) => s + h.after.power, 0),
+    };
+  });
+  return { formations: plan, changes, off: off.map((x) => ({ key: x.key, slot: x.slot, piece: x.piece, power: x.stats.power, from: x.wearer })) };
+}
+
+// Carries out a plan: formation heroes wear what it gives them; pieces they took
+// off, and spares nobody gets, end up in the bag; heroes outside the formations
+// lose only the pieces the plan hands to someone else.
+export function applyGearPlan(roster, plan = gearPlan(roster)) {
+  const given = new Map();
+  for (const f of plan.formations) for (const h of f.heroes) given.set(h.id, h.slots);
+  const used = new Set([...given.values()].flat().filter(Boolean).map((x) => x.key));
+  const bagIds = new Set();
+  const bag = [];
+  for (const x of inventory(roster)) {
+    if (used.has(x.key)) continue;
+    if (x.wearer && !given.has(x.wearer)) continue; // stays on a hero outside the formations
+    const m = /^b-(\d+)$/.exec(x.key);
+    const id = m ? Number(m[1]) : 0;
+    if (id) bagIds.add(id);
+    bag.push({ id, slot: x.slot, ...x.piece });
+  }
+  let next = Math.max(0, ...bagIds) + 1;
+  for (const p of bag) if (!p.id) p.id = next++;
+  for (const h of HEROES) {
+    const e = roster.heroes[h.id];
+    if (!e?.owned) continue;
+    if (given.has(h.id)) e.gear = given.get(h.id).map((x) => (x ? { ...x.piece } : emptyPiece()));
+    else e.gear = e.gear.map((p, i) => (used.has(`h-${h.id}-${i + 1}`) ? emptyPiece() : p));
+  }
+  roster.bag = bag;
 }
 
 // ---------- totals ----------

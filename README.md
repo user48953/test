@@ -96,12 +96,32 @@ their real names, links, level counts, costs, bonuses and power.
   order: a step that needs a level or promotion first stays locked until then.
 - **Formations**: three formations, two heroes in front and three behind.
   **Suggest from my heroes** fills them: for each formation it tries each faction's
-  best team (two defense heroes in front, three attack or support behind, by power,
-  topped up from other factions if needed), counts each same-faction hero as 5%
+  best team (two defense heroes in front, three attack or support behind, by power
+  without equipment, since equipment can move between heroes; topped up from other
+  factions if needed), counts each same-faction hero as 5%
   extra and keeps the best; each hero is used once. Each formation shows its main
   faction, the troops to send, what they beat and lose to, and warnings (attack
   heroes in front, empty slots, mixed factions). A reference table lists each
   faction's strongest five with every hero fully upgraded.
+- **Equipment inventory**: every equipment piece you have in one list: what your
+  owned heroes wear and the spares in your bag (add up to 200 by slot and
+  quality). Each piece shows its upgrades, stats and power; open one to set its
+  level, promotion and forge, move it to another hero (that hero's piece goes to
+  the bag) or remove a spare. Filter by slot. Each hero's Equipment section can
+  also wear a spare or take a piece off.
+- **Equipment plan**: who should wear which piece in your formations. Every piece,
+  worn or spare, is ranked by power, slot by slot; formation 1 takes the best five
+  of each slot, then formation 2, then 3. Inside a formation, Firearms and Helmets
+  (mostly ATK) go to attack heroes first, Armor and Combat Boots (mostly DEF) to
+  defense heroes first; ties go to the hero with the higher ATK or DEF of their
+  own, a hero keeps an equal piece it already wears, and spares are used before
+  taking a piece off another hero. The plan shows each hero's pieces (kept, from
+  spares or from whom, and where the old one goes), ATK, DEF and power before and
+  after, and each formation's power. **Apply this plan** carries it out (pieces
+  taken off go to the bag), and **Undo** puts everything back. These are the
+  app's rules of thumb built on the community advice that attack heroes take the
+  gun first and defense heroes the armor; percentage bonuses are shown but not
+  added into ATK and DEF.
 - **Placement guide**: the rules of thumb behind the suggestions. The row layout,
   troop matching and counters (Shooters beat Assaulters, Assaulters beat Riders,
   Riders beat Shooters) come from community guides, not the game's own text; the
@@ -190,7 +210,10 @@ tree after the trees it needs, and that manual play (starting research, queue
 limits, time skips, speedups, saving) behaves correctly. The tank and hero tests
 check their totals (70,700 wrenches; 975 medals to 5★), stat and power formulas,
 costs, equipment caps and steps, exterior module EXP and bonuses, tactical plugin
-stats, costs and resonance, outfit ATK and power, formation suggestions and that
+stats, costs and resonance, outfit ATK and power, the equipment inventory (adding,
+moving and editing pieces without losing or copying any), the equipment plan
+(best pieces to formation 1, guns to attackers, armor to defenders, equal pieces
+staying put), formation suggestions and that
 saved data is cleaned on load.
 
 ## Where the data comes from
@@ -285,7 +308,7 @@ before writing. `npm test` then checks the result.
 | `src/tank.js` | Tank engine: blueprint costs with discounts, modification order, forms, exterior modules, tactical plugins, totals (no DOM) |
 | `src/tank-ui.js` | The Tank tab |
 | `src/hero-data.js` | Heroes and equipment, generated from wild-hoggs.com (don't edit by hand) |
-| `src/heroes.js` | Hero engine: stats, power, costs, equipment, outfits, formation suggestions (no DOM) |
+| `src/heroes.js` | Hero engine: stats, power, costs, equipment, outfits, formation suggestions, equipment inventory and plan (no DOM) |
 | `src/heroes-ui.js` | The Heroes tab |
 | `src/dom.js` | DOM and number helpers shared by the UI modules |
 | `src/app.js` | UI: settings, free planning, real-time play, auto plan, chart, tree map, research details, tabs, accounts and saving |

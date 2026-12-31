@@ -1,6 +1,7 @@
 // The Heroes tab: each hero's level, stars, skills and exclusive weapon (now and
-// goal), the stats and costs in between, their four equipment pieces, and
-// formation suggestions. Portraits and equipment icons are the game's art, as
+// goal), the stats and costs in between, their four equipment pieces, formation
+// suggestions, an inventory of every equipment piece (worn and spare) and a plan
+// for who should wear what. Portraits and equipment icons are the game's art, as
 // wild-hoggs.com serves it.
 
 import { el, fmt, compact, stepper, kpi } from "./dom.js";
@@ -10,6 +11,7 @@ import {
   itemFor, hqForLevel, cleanProgress, maxProgress, heroStats, heroPower, heroCost, ensureEntry, heroNow, gearTotals, pieceStats, outfitTotals,
   pieceCost, pieceLimits, pieceCap, pieceMaxCap, cleanPiece, maxPiece, pieceName, pieceQuality, promoteBlocker, forgeBlocker,
   emptyRoster, suggestFormations, idealLineups, lineupNotes, lineupFaction, rosterTotals,
+  BAG_MAX, inventory, inventoryTotals, addSpare, setInventoryPiece, removeSpare, wearPiece, gearPlan, applyGearPlan,
 } from "./heroes.js";
 
 const ui = {
@@ -18,6 +20,13 @@ const ui = {
   confirmReset: false,
   confirmTimer: null,
   message: "",
+  invSlot: 0, // 0 = every slot
+  invOpen: null, // key of the piece being edited
+  addSlot: 1,
+  addQ: ORANGE,
+  invMessage: "",
+  planMessage: "",
+  undo: null, // { before, after } snapshots of gear and bag around the last applied plan
 };
 
 const ROLE = { attack: "Attack", defense: "Defense", support: "Support" };
@@ -47,6 +56,8 @@ export function renderHeroes(root, roster, change) {
     summaryPanel(roster, totals, change),
     rosterPanel(roster, change),
     formationPanel(roster, change),
+    inventoryPanel(roster, change),
+    planPanel(roster, change),
     guidePanel(),
   );
   if (focusId) {
@@ -57,6 +68,7 @@ export function renderHeroes(root, roster, change) {
 }
 
 function summaryPanel(roster, t, change) {
+  const inv = inventoryTotals(roster);
   const books = ["Orange", "Purple", "Blue"].filter((c) => t.cost.books[c]).map((c) => `${compact(t.cost.books[c])} ${c.toLowerCase()}`);
   const gearBits = [
     t.gear.cores && `${compact(t.gear.cores)} ${EQUIPMENT.materials.cores}`,
@@ -74,13 +86,15 @@ function summaryPanel(roster, t, change) {
     change((r) => {
       Object.assign(r, emptyRoster());
       ui.message = "Heroes cleared.";
+      ui.undo = null;
+      ui.invOpen = null;
     });
   };
   return el("section", { class: "panel hero-top" },
     el("div", {},
       el("div", { class: "eyebrow" }, "Your heroes"),
       el("h2", { class: "tank-name" }, "Heroes"),
-      el("p", { class: "muted hero-lede" }, "Tick the heroes you have, enter where they are now and where you want them, and see the stats, power and materials in between. Then let the planner place them in formations.")),
+      el("p", { class: "muted hero-lede" }, "Tick the heroes you have, enter where they are now and where you want them, and see the stats, power and materials in between. Then let the planner place them in formations and hand out your equipment.")),
     el("div", { class: "kpis tank-kpis" },
       kpi("Heroes owned", `${t.owned} / ${HEROES.length}`, t.owned ? "with goals below" : "none ticked yet"),
       kpi("Hero power", compact(t.power), "level, stars, skills, weapon and gear"),
@@ -88,6 +102,7 @@ function summaryPanel(roster, t, change) {
       kpi("Hero medals", fmt.format(t.cost.medals), "each hero's own medals, to goal stars"),
       kpi("Skill books", books.length ? books.join(" · ") : "0", "to goal skill levels"),
       kpi("Weapon shards", fmt.format(t.cost.weaponShards), t.cost.awaken ? `+ ${fmt.format(t.cost.awaken)} awakening badges` : "exclusive weapons, to goal"),
+      kpi("Equipment", `${inv.count} pieces`, inv.count ? `${inv.worn} worn · ${inv.spare} spare · ${compact(inv.power)} power` : "set gear on heroes or add spares"),
       kpi("Gear to max", `${compact(t.gear.alloy)} alloy`, gearBits.length ? gearBits.join(" · ") : "every worn piece, fully upgraded")),
     el("div", { class: "tank-actions" },
       el("button", {
@@ -330,18 +345,46 @@ function skillList(hero) {
 
 function gearSection(roster, hero, change) {
   const entry = roster.heroes[hero.id];
+  const owned = !!entry?.owned;
   const pieces = entry?.gear ?? Array.from({ length: SLOTS }, () => ({ q: 0, lv: 0, pr: 0, my: 0 }));
   const totals = gearTotals(pieces);
-  const setPiece = (slot, patch) => change((r) => {
-    const e = ensureEntry(r, hero.id);
-    e.gear[slot - 1] = cleanPiece(slot, { ...e.gear[slot - 1], ...patch });
-  });
+  const spares = owned ? inventory(roster).filter((x) => !x.wearer) : [];
   return el("div", { class: "hero-gear" },
     el("h3", {}, "Equipment"),
     el("p", { class: "muted small-note" }, hero.role === "defense"
       ? "Defense heroes usually upgrade armor first, attack heroes their gun."
-      : "Attack heroes usually upgrade their gun first, defense heroes their armor."),
-    el("div", { class: "gear-grid" }, ...pieces.map((p, i) => gearSlot(hero, i + 1, p, setPiece))),
+      : "Attack heroes usually upgrade their gun first, defense heroes their armor.",
+      owned ? " Pieces you take off go to your spares (Equipment inventory, below the formations)." : ""),
+    el("div", { class: "gear-grid" }, ...pieces.map((p, i) => {
+      const slot = i + 1;
+      const prefix = `g-${hero.id}-${slot}`;
+      const setPiece = (patch) => change((r) => {
+        const e = ensureEntry(r, hero.id);
+        e.gear[i] = cleanPiece(slot, { ...e.gear[i], ...patch });
+      });
+      const mine = spares.filter((x) => x.slot === slot).sort((a, b) => b.stats.power - a.stats.power);
+      const extra = owned ? [
+        mine.length ? el("label", { class: "hfield", for: `${prefix}-spare` },
+          el("span", { class: "field-label" }, `Wear a spare (${mine.length})`),
+          el("select", {
+            id: `${prefix}-spare`,
+            onchange: (e) => e.target.value && change((r) => {
+              wearPiece(r, e.target.value, hero.id);
+              ui.undo = null;
+            }),
+          },
+            el("option", { value: "", selected: true }, p.q ? "Swap for a spare…" : "Pick a spare…"),
+            ...mine.map((x) => el("option", { value: x.key }, `${pieceName(slot, x.piece)} · ${pieceLabel(x.piece)} · ${compact(x.stats.power)} power`)))) : null,
+        p.q ? el("button", {
+          type: "button", class: "btn", id: `${prefix}-off`,
+          onclick: () => change((r) => {
+            wearPiece(r, `h-${hero.id}-${slot}`, null);
+            ui.undo = null;
+          }),
+        }, "Take off (keep as spare)") : null,
+      ] : [];
+      return pieceCard({ prefix, slot, piece: p, setPiece, emptyLabel: "Nothing worn", extra });
+    })),
     totals.effects.length
       ? el("p", { class: "small-note" }, el("b", {}, "All four: "), totals.effects.map(effectText).join(" · "), ` · ${compact(totals.power)} power`)
       : null);
@@ -349,8 +392,27 @@ function gearSection(roster, hero, change) {
 
 const effectText = (e) => `${e.name} +${e.pct ? `${e.value}%` : fmt.format(Math.round(e.value))}`;
 
-function gearSlot(hero, slot, piece, setPiece) {
-  const id = (k) => `g-${hero.id}-${slot}-${k}`;
+// "Lv 50 · 2★ 3/6 · forge 4/6": a piece's upgrades in one line.
+function pieceLabel(piece) {
+  if (!piece.q) return "–";
+  const bits = [`Lv ${piece.lv}`];
+  if (piece.q === ORANGE && piece.pr) bits.push(`${Math.floor(piece.pr / 6)}★${piece.pr % 6 ? ` ${piece.pr % 6}/6` : ""}`);
+  if (piece.q === ORANGE && piece.my) bits.push(`forge ${piece.my >= FORGE_STEPS ? "MAX" : `${piece.my}/${FORGE_STEPS}`}`);
+  return bits.join(" · ");
+}
+
+function pieceIcon(slot, piece, size = 128) {
+  const q = pieceQuality(piece);
+  const item = piece.q ? itemFor(slot, piece.q) : null;
+  return el("span", { class: `gear-icon ${piece.q ? PIECE_CLASS[q] : ""}`.trim(), "aria-hidden": "true" },
+    item ? el("img", { src: q === 6 ? item.redImage : item.image, alt: "", loading: "lazy", decoding: "async", width: size, height: size }) : "+");
+}
+
+// One piece's card: quality, enhance level, promotion and forge, with its stats
+// and what's left to max. `prefix` names the controls; `setPiece(patch)` saves.
+function pieceCard({ prefix, slot, piece, setPiece, emptyLabel = null, extra = [] }) {
+  const id = (k) => `${prefix}-${k}`;
+  const name = EQUIPMENT.slots[slot - 1];
   const lim = pieceLimits(piece);
   const s = pieceStats(slot, piece);
   const next = piece.q && piece.lv < pieceCap(piece) ? pieceCost(piece, { ...piece, lv: piece.lv + 1 }) : null;
@@ -367,33 +429,246 @@ function gearSlot(hero, slot, piece, setPiece) {
   const q = pieceQuality(piece);
   const blockP = promoteBlocker(piece);
   const blockF = forgeBlocker(piece);
-  const item = piece.q ? itemFor(slot, piece.q) : null;
   return el("div", { class: `gear-slot ${piece.q ? PIECE_CLASS[q] : "is-empty"}` },
     el("div", { class: "gear-head" },
-      el("span", { class: "gear-icon", "aria-hidden": "true" },
-        item ? el("img", { src: q === 6 ? item.redImage : item.image, alt: "", loading: "lazy", decoding: "async", width: 128, height: 128 }) : "+"),
+      pieceIcon(slot, piece),
       el("span", { class: "gear-title" },
-        el("b", {}, EQUIPMENT.slots[slot - 1]),
+        el("b", {}, name),
         el("span", { class: "gear-name" }, piece.q ? `${pieceName(slot, piece)} · ${EQUIPMENT.qualities[q]}` : "Empty"))),
     el("label", { class: "hfield", for: id("q") },
       el("span", { class: "field-label" }, "Quality"),
-      el("select", { id: id("q"), onchange: (e) => setPiece(slot, { q: Number(e.target.value), lv: 0, pr: 0, my: 0 }) },
-        el("option", { value: 0, selected: !piece.q }, "Nothing worn"),
+      el("select", { id: id("q"), onchange: (e) => setPiece({ q: Number(e.target.value), lv: 0, pr: 0, my: 0 }) },
+        emptyLabel ? el("option", { value: 0, selected: !piece.q }, emptyLabel) : null,
         ...[2, 3, 4, 5].map((v) => el("option", { value: v, selected: piece.q === v }, `${EQUIPMENT.qualities[v]}${v === ORANGE ? " (red after MAX forge)" : ""}`)))),
     piece.q && pieceMaxCap(piece.q) ? el("div", { class: "hfield" },
       el("span", { class: "field-label" }, `Enhance Lv ${piece.lv} · cap ${pieceCap(piece)}${pieceCap(piece) < pieceMaxCap(piece.q) ? ` (up to ${pieceMaxCap(piece.q)})` : ""}`),
-      stepper(id("lv"), piece.lv, { min: lim.lvMin, max: lim.lvMax, label: `${EQUIPMENT.slots[slot - 1]} enhance level`, onSet: (v) => setPiece(slot, { lv: v }) })) : null,
+      stepper(id("lv"), piece.lv, { min: lim.lvMin, max: lim.lvMax, label: `${name} enhance level`, onSet: (v) => setPiece({ lv: v }) })) : null,
     piece.q === ORANGE ? el("div", { class: "hfield" },
       el("span", { class: "field-label" }, `Promotion ${Math.floor(piece.pr / 6)}★${piece.pr % 6 ? ` (${piece.pr % 6}/6)` : ""}`),
-      stepper(id("pr"), piece.pr, { min: lim.prMin, max: lim.prMax, steps: [1, 6], label: `${EQUIPMENT.slots[slot - 1]} promotion steps`, onSet: (v) => setPiece(slot, { pr: v }) }),
+      stepper(id("pr"), piece.pr, { min: lim.prMin, max: lim.prMax, steps: [1, 6], label: `${name} promotion steps`, onSet: (v) => setPiece({ pr: v }) }),
       blockP && blockP !== "maxed" ? el("small", { class: "muted" }, `${blockP}.`) : null) : null,
     piece.q === ORANGE ? el("div", { class: "hfield" },
       el("span", { class: "field-label" }, `Forge ${piece.my >= FORGE_STEPS ? "MAX" : `${piece.my}/${FORGE_STEPS}`}${piece.my ? ` · base stats +${EQUIPMENT.forge.boost[piece.my - 1]}%` : ""}`),
-      stepper(id("my"), piece.my, { min: 0, max: lim.myMax, steps: [1], label: `${EQUIPMENT.slots[slot - 1]} forge steps`, onSet: (v) => setPiece(slot, { my: v }) }),
+      stepper(id("my"), piece.my, { min: 0, max: lim.myMax, steps: [1], label: `${name} forge steps`, onSet: (v) => setPiece({ my: v }) }),
       blockF && blockF !== "maxed" ? el("small", { class: "muted" }, `Next forge step: ${blockF}.`) : null) : null,
     piece.q ? el("p", { class: "small-note" }, s.effects.map(effectText).join(" · "), ` · ${compact(s.power)} power`) : null,
     next ? el("p", { class: "small-note muted" }, `Next level: ${fmt.format(next.alloy)} alloy.`) : null,
-    costBits.length ? el("p", { class: "small-note muted" }, `To max: ${costBits.join(", ")}.`) : null);
+    costBits.length ? el("p", { class: "small-note muted" }, `To max: ${costBits.join(", ")}.`) : null,
+    ...extra);
+}
+
+// ---------- equipment inventory ----------
+
+function inventoryPanel(roster, change) {
+  const all = inventory(roster).sort((a, b) => a.slot - b.slot || b.stats.power - a.stats.power || a.key.localeCompare(b.key));
+  const t = inventoryTotals(roster);
+  const shown = ui.invSlot ? all.filter((x) => x.slot === ui.invSlot) : all;
+  const owned = HEROES.filter((h) => roster.heroes[h.id]?.owned);
+  const edit = (fn) => change((r) => {
+    fn(r);
+    ui.invMessage = "";
+  });
+  const filters = [[0, "All"], ...EQUIPMENT.slots.map((name, i) => [i + 1, name])];
+  const count = (slot) => (slot ? all.filter((x) => x.slot === slot).length : all.length);
+  return el("section", { class: "panel", id: "inventory" },
+    el("div", { class: "panel-head" },
+      el("h2", {}, "Equipment inventory"),
+      el("p", { class: "panel-sub" }, t.count ? `${t.count} pieces · ${t.worn} worn · ${t.spare} spare · ${compact(t.power)} power` : "No pieces yet")),
+    el("p", { class: "muted small-note inv-lede" },
+      "Every equipment piece you have: what your owned heroes wear and the spares in your bag. Any hero can wear any piece in its slot. Add spares here, open a piece to set its level, promotion and forge, or move it to another hero. The plan below uses all of them."),
+    el("div", { class: "inv-bar" },
+      el("div", { class: "seg", role: "group", "aria-label": "Show slot" },
+        ...filters.map(([slot, name]) => el("button", {
+          type: "button", id: `inv-filter-${slot}`, "aria-pressed": String(ui.invSlot === slot),
+          onclick: () => change(() => (ui.invSlot = slot)),
+        }, `${name} (${count(slot)})`))),
+      el("div", { class: "inv-add" },
+        el("label", { class: "hfield", for: "inv-add-slot" },
+          el("span", { class: "field-label" }, "Slot"),
+          el("select", { id: "inv-add-slot", onchange: (e) => change(() => (ui.addSlot = Number(e.target.value))) },
+            ...EQUIPMENT.slots.map((name, i) => el("option", { value: i + 1, selected: ui.addSlot === i + 1 }, name)))),
+        el("label", { class: "hfield", for: "inv-add-q" },
+          el("span", { class: "field-label" }, "Quality"),
+          el("select", { id: "inv-add-q", onchange: (e) => change(() => (ui.addQ = Number(e.target.value))) },
+            ...[2, 3, 4, 5].map((v) => el("option", { value: v, selected: ui.addQ === v }, EQUIPMENT.qualities[v])))),
+        el("button", {
+          type: "button", class: "btn primary", id: "inv-add", disabled: roster.bag.length >= BAG_MAX,
+          onclick: () => change((r) => {
+            const key = addSpare(r, ui.addSlot, { q: ui.addQ, lv: 0 });
+            ui.invOpen = key;
+            ui.invSlot = ui.invSlot && ui.invSlot !== ui.addSlot ? 0 : ui.invSlot;
+            ui.invMessage = key ? `Added a spare ${pieceName(ui.addSlot, { q: ui.addQ })} at Lv 0. Set its level below.` : `Your bag is full (${BAG_MAX} spares).`;
+            ui.undo = null;
+          }),
+        }, "Add spare"))),
+    ui.invMessage ? el("p", { class: "plan-message", role: "status" }, ui.invMessage) : null,
+    shown.length
+      ? el("div", { class: "table-scroll inv-scroll" },
+        el("table", { class: "data inv-table" },
+          el("thead", {}, el("tr", {},
+            el("th", {}, "Piece"), el("th", {}, "Upgrades"), el("th", {}, "Stats"), el("th", { class: "num" }, "Power"),
+            el("th", {}, "Worn by"), el("th", {}, el("span", { class: "sr" }, "Actions")))),
+          el("tbody", {}, ...shown.flatMap((x) => inventoryRow(x, owned, roster, edit)))))
+      : el("p", { class: "muted" }, all.length
+        ? "No pieces in this slot."
+        : owned.length ? "Set your heroes' equipment in the roster, or add spare pieces above." : "Tick the heroes you own in the roster, set their equipment, or add spare pieces above."));
+}
+
+function inventoryRow(x, owned, roster, edit) {
+  const open = ui.invOpen === x.key;
+  const q = pieceQuality(x.piece);
+  const wearSelect = el("select", {
+    id: `inv-wear-${x.key}`, "aria-label": `Who wears this ${EQUIPMENT.slots[x.slot - 1]}`,
+    onchange: (e) => edit((r) => {
+      const k = wearPiece(r, x.key, e.target.value || null);
+      if (ui.invOpen === x.key) ui.invOpen = k;
+      ui.undo = null;
+    }),
+  },
+    el("option", { value: "", selected: !x.wearer }, "Spare (in the bag)"),
+    ...owned.map((h) => {
+      const has = roster.heroes[h.id].gear[x.slot - 1];
+      return el("option", { value: h.id, selected: x.wearer === h.id },
+        `${h.name}${has.q && x.wearer !== h.id ? ` (swap with Lv ${has.lv})` : ""}`);
+    }));
+  const rows = [el("tr", { class: `inv-row ${PIECE_CLASS[q]}${open ? " is-open" : ""}` },
+    el("td", { class: "inv-what" },
+      el("span", { class: "inv-piece" },
+        pieceIcon(x.slot, x.piece, 64),
+        el("span", { class: "gear-title" },
+          el("b", {}, pieceName(x.slot, x.piece)),
+          el("span", { class: "gear-name" }, `${EQUIPMENT.slots[x.slot - 1]} · ${EQUIPMENT.qualities[q]}`)))),
+    el("td", { class: "inv-lv" }, pieceLabel(x.piece)),
+    el("td", { class: "inv-stats" }, x.stats.effects.map(effectText).join(" · ")),
+    el("td", { class: "num inv-power" }, `${compact(x.stats.power)}`, el("span", { class: "inv-unit" }, " power")),
+    el("td", { class: "inv-wear" }, wearSelect),
+    el("td", { class: "inv-act" },
+      el("button", {
+        type: "button", class: "btn", id: `inv-edit-${x.key}`, "aria-expanded": String(open),
+        onclick: () => edit(() => (ui.invOpen = open ? null : x.key)),
+      }, open ? "Close" : "Edit"),
+      x.wearer ? null : el("button", {
+        type: "button", class: "btn", id: `inv-del-${x.key}`,
+        onclick: () => edit((r) => {
+          removeSpare(r, x.key);
+          if (open) ui.invOpen = null;
+          ui.undo = null;
+        }),
+      }, "Remove")))];
+  if (open) {
+    rows.push(el("tr", { class: "inv-editor" },
+      el("td", { colspan: 6 },
+        pieceCard({
+          prefix: `inv-${x.key}`, slot: x.slot, piece: x.piece,
+          setPiece: (patch) => edit((r) => {
+            setInventoryPiece(r, x.key, patch);
+            ui.undo = null;
+          }),
+        }))));
+  }
+  return rows;
+}
+
+// ---------- equipment plan ----------
+
+const gearSnapshot = (roster) => JSON.stringify({ gear: Object.fromEntries(Object.entries(roster.heroes).map(([id, e]) => [id, e.gear])), bag: roster.bag });
+
+function planPanel(roster, change) {
+  const plan = gearPlan(roster);
+  const active = plan.formations.filter((f) => f.heroes.length);
+  const inv = inventoryTotals(roster);
+  const canUndo = ui.undo && ui.undo.after === gearSnapshot(roster);
+  const head = el("div", { class: "panel-head" },
+    el("h2", {}, "Equipment plan"),
+    el("p", { class: "panel-sub" }, "Who should wear which piece, for your formations"));
+  const rules = el("details", { class: "plan-rules" },
+    el("summary", {}, "How the plan decides"),
+    el("ul", { class: "guide-list" },
+      el("li", {}, el("b", {}, "Strongest pieces first:"), " every piece you have, worn or spare, is ranked by its power, slot by slot. Formation 1 takes the best five of each slot, then formation 2, then 3: the first formation attacks and defends first."),
+      el("li", {}, el("b", {}, "Guns and helmets to attackers:"), " Firearms and Helmets give mostly ATK (and promotion adds troop damage), so they go to attack heroes first, then support, then defense."),
+      el("li", {}, el("b", {}, "Armor and boots to defenders:"), " Armor and Combat Boots give mostly DEF (and promotion adds troop HP), so they go to defense heroes, who hold the front row, first; then support, then attack."),
+      el("li", {}, el("b", {}, "Ties:"), " between heroes of the same role, the one with the higher ATK (or DEF) of their own gets the better piece. Between equal pieces, a hero keeps the one already worn, and spares are used before taking a piece off another hero."),
+      el("li", {}, el("b", {}, "Everyone else:"), " heroes outside the formations keep whatever the formations don't need.")),
+    el("p", { class: "muted small-note" }, "These are the app's rules of thumb, built on the community advice that attack heroes take the gun first and defense heroes the armor. Power and stats are wild-hoggs.com's numbers. The ATK and DEF columns count the pieces' flat ATK and DEF; percentage bonuses are listed in the inventory but not added in."));
+  if (!active.length) {
+    return el("section", { class: "panel", id: "gear-plan" }, head,
+      el("p", { class: "muted" }, "Place heroes in the formations above, or let the planner do it, and this shows which equipment each of them should wear."),
+      el("div", { class: "tank-actions" },
+        el("button", {
+          type: "button", class: "btn primary", id: "plan-suggest", disabled: !HEROES.some((h) => roster.heroes[h.id]?.owned),
+          onclick: () => change((r) => (r.formations = suggestFormations(r))),
+        }, "Suggest formations")),
+      rules);
+  }
+  const apply = () => change((r) => {
+    const before = gearSnapshot(r);
+    const n = plan.changes;
+    applyGearPlan(r, plan);
+    ui.undo = { before, after: gearSnapshot(r) };
+    ui.planMessage = `Plan applied: ${n} change${n === 1 ? "" : "s"}. Pieces taken off went to your spares.`;
+  });
+  const undo = () => change((r) => {
+    const s = JSON.parse(ui.undo.before);
+    for (const [id, gear] of Object.entries(s.gear)) if (r.heroes[id]) r.heroes[id].gear = gear;
+    r.bag = s.bag;
+    ui.undo = null;
+    ui.planMessage = "Plan undone: everyone wears what they wore before.";
+  });
+  return el("section", { class: "panel", id: "gear-plan" }, head,
+    el("p", { class: "muted small-note" }, inv.count
+      ? `Planned from your ${inv.count} pieces (${inv.worn} worn, ${inv.spare} spare).`
+      : "You have no equipment yet: set it on your heroes or add spares in the inventory above."),
+    el("div", { class: "tank-actions" },
+      el("button", { type: "button", class: "btn primary", id: "plan-apply", disabled: !plan.changes, onclick: apply },
+        plan.changes ? `Apply this plan (${plan.changes} change${plan.changes === 1 ? "" : "s"})` : "Everyone already wears the best fit"),
+      canUndo ? el("button", { type: "button", class: "btn", id: "plan-undo", onclick: undo }, "Undo") : null,
+      ui.planMessage ? el("p", { class: "plan-message", role: "status" }, ui.planMessage) : null),
+    el("div", { class: "plan-grid" }, ...active.map((f) => planCard(f))),
+    plan.off.length ? el("p", { class: "small-note" }, el("b", {}, "Taken off and kept as spares: "),
+      plan.off.map((x) => `${HERO_BY_ID[x.from].name}'s ${pieceName(x.slot, x.piece)} (${pieceLabel(x.piece)})`).join(", "), ".") : null,
+    rules);
+}
+
+const arrow = (a, b) => (a === b ? fmt.format(a) : `${fmt.format(a)} → ${fmt.format(b)}`);
+
+function planCard(f) {
+  const cell = (h, x, i) => {
+    const label = EQUIPMENT.slots[i];
+    const to = h.away[i];
+    const gone = to ? el("small", { class: "muted" }, `${x ? "old one" : "its piece"} → ${to === "bag" ? "spares" : HERO_BY_ID[to].name}`) : null;
+    if (!x) return el("td", { class: "plan-cell muted", "data-label": label }, el("span", { class: "gear-title" }, el("span", {}, "–"), gone));
+    const where = x.move === "keep" ? el("small", { class: "muted" }, "keep")
+      : el("small", { class: "good-note" }, x.move === "bag" ? "from spares" : `from ${HERO_BY_ID[x.from].name}`);
+    return el("td", { class: `plan-cell${x.move === "keep" ? "" : " is-move"}`, "data-label": label },
+      el("span", { class: "plan-piece" },
+        pieceIcon(i + 1, x.piece, 64),
+        el("span", { class: "gear-title" },
+          el("span", {}, pieceLabel(x.piece)),
+          where,
+          gone)));
+  };
+  const diff = f.after - f.before;
+  return el("div", { class: "tank-box plan-card" },
+    el("div", { class: "gear-head" },
+      el("h3", {}, `Formation ${f.n + 1}`),
+      el("span", { class: `small-note ${diff > 0 ? "good-note" : diff < 0 ? "warn-note" : "muted"}` },
+        `${compact(f.before)} → ${compact(f.after)} power${diff ? ` (${diff > 0 ? "+" : "−"}${compact(Math.abs(diff))})` : ""}`)),
+    el("div", { class: "table-scroll" },
+      el("table", { class: "data plan-table" },
+        el("thead", {}, el("tr", {},
+          el("th", {}, "Hero"), ...EQUIPMENT.slots.map((s) => el("th", {}, s)),
+          el("th", { class: "num" }, "ATK"), el("th", { class: "num" }, "DEF"), el("th", { class: "num" }, "Power"))),
+        el("tbody", {}, ...f.heroes.map((h) => {
+          const hero = HERO_BY_ID[h.id];
+          return el("tr", {},
+            el("th", { scope: "row" },
+              el("span", { class: "plan-hero" }, portrait(hero, "hp-small"),
+                el("span", { class: "gear-title" }, el("b", {}, hero.name), el("small", { class: "muted" }, ROLE[hero.role])))),
+            ...h.slots.map((x, i) => cell(h, x, i)),
+            el("td", { class: "num", "data-label": "ATK" }, arrow(h.before.atk, h.after.atk)),
+            el("td", { class: "num", "data-label": "DEF" }, arrow(h.before.def, h.after.def)),
+            el("td", { class: "num", "data-label": "Power" }, h.before.power === h.after.power ? compact(h.after.power) : `${compact(h.before.power)} → ${compact(h.after.power)}`));
+        })))));
 }
 
 // ---------- formations ----------
@@ -484,7 +759,7 @@ function guidePanel() {
       item("Stack the faction:", "the bonus grows with each hero from the same faction, and all five from one faction gives the most. One guide reports +5% troop ATK and DEF per matching hero and +10% troop capacity at five; the game's formation screen shows the real figure."),
       item("Counters:", "Shooters beat Assaulters, Assaulters beat Riders, Riders beat Shooters. Scout first and send the formation that counters the enemy's."),
       item("First formation:", "your strongest heroes and best troops; it attacks and defends first. Keep gathering heroes in their own formation for resource runs."),
-      item("Gear:", "attack heroes take the gun first, defense heroes the armor.")),
+      item("Gear:", "attack heroes take the gun first, defense heroes the armor. The equipment plan applies this to the pieces you have.")),
     el("p", { class: "muted small-note" },
       "Sources: hero stats, costs and equipment from wild-hoggs.com; troop types and counters from lastz.gg's formation guide; row layout and the faction bonus figures from packsify.com's formation guide."));
 }

@@ -5,6 +5,7 @@ import {
   cleanProgress, maxProgress, heroStats, heroPower, heroCost, hqForLevel, itemFor, pieceCap, pieceMaxCap, cleanPiece,
   pieceStats, pieceCost, maxPiece, promoteBlocker, forgeBlocker, gearTotals, pieceLimits, emptyRoster, ensureEntry, loadRoster,
   suggestFormations, idealLineups, lineupNotes, lineupFaction, rosterTotals, bookColor, outfitTotals, heroNow,
+  BAG_MAX, inventory, inventoryTotals, addSpare, setInventoryPiece, removeSpare, wearPiece, gearPlan, applyGearPlan,
 } from "../src/heroes.js";
 
 const total = (list) => list.reduce((a, b) => a + b, 0);
@@ -280,4 +281,171 @@ test("every outfit picture is a WebP file in assets/", async () => {
     const buf = readFileSync(new URL(`../${o.image}`, import.meta.url));
     assert.equal(buf.toString("ascii", 8, 12), "WEBP", o.name);
   }
+});
+
+// ---------- equipment inventory and plan ----------
+
+const ownHero = (r, id, lv = 60, st = 20) => {
+  const e = ensureEntry(r, id);
+  e.owned = true;
+  e.now = cleanProgress(HERO_BY_ID[id], { lv, st, sk: [10, 10, 10] });
+  return e;
+};
+const pieceKey = (x) => `${x.slot}:${x.piece.q}/${x.piece.lv}/${x.piece.pr}/${x.piece.my}`;
+const pieceBag = (r) => inventory(r).map(pieceKey).sort();
+
+test("inventory: worn pieces of owned heroes plus spares, each with its stats", () => {
+  const r = emptyRoster();
+  ownHero(r, "mia").gear[0] = { q: 5, lv: 50, pr: 12, my: 3 };
+  ensureEntry(r, "bella").gear[2] = { q: 4, lv: 30, pr: 0, my: 0 }; // not owned: not listed
+  const key = addSpare(r, 3, { q: 5, lv: 40, pr: 6, my: 1 });
+  assert.equal(key, "b-1");
+  assert.equal(addSpare(r, 2, { q: 0 }), null, "an empty piece isn't added");
+  const all = inventory(r);
+  assert.deepEqual(all.map((x) => [x.key, x.wearer]), [["h-mia-1", "mia"], ["b-1", null]]);
+  assert.deepEqual(all[0].stats, pieceStats(1, { q: 5, lv: 50, pr: 12, my: 3 }));
+  assert.ok(all[0].stats.atk > 0 && all[1].stats.def > 0);
+  assert.deepEqual(inventoryTotals(r), { count: 2, worn: 1, spare: 1, power: all[0].stats.power + all[1].stats.power });
+  // Editing goes to wherever the piece is; a spare set to nothing is removed.
+  setInventoryPiece(r, "h-mia-1", { lv: 55 });
+  assert.equal(r.heroes.mia.gear[0].lv, 55);
+  setInventoryPiece(r, "b-1", { lv: 999 });
+  assert.equal(r.bag[0].lv, 55, "capped at 50, +5 for its one promotion star");
+  setInventoryPiece(r, "b-1", { q: 0 });
+  assert.equal(r.bag.length, 0);
+  addSpare(r, 4, { q: 3, lv: 5 });
+  removeSpare(r, inventory(r).find((x) => !x.wearer).key);
+  assert.equal(r.bag.length, 0);
+  removeSpare(r, "h-mia-1"); // worn pieces aren't removed this way
+  assert.equal(r.heroes.mia.gear[0].q, 5);
+  // The bag has a limit for pieces added by hand.
+  for (let i = 0; i < BAG_MAX; i++) addSpare(r, 1, { q: 2 });
+  assert.equal(r.bag.length, BAG_MAX);
+  assert.equal(addSpare(r, 1, { q: 2 }), null);
+});
+
+test("inventory: moving pieces between heroes and the bag", () => {
+  const r = emptyRoster();
+  ownHero(r, "mia").gear[0] = { q: 5, lv: 50, pr: 0, my: 0 };
+  ownHero(r, "laura").gear[0] = { q: 3, lv: 20, pr: 0, my: 0 };
+  ensureEntry(r, "bella");
+  const before = pieceBag(r);
+  // Mia's gun to Laura: Laura's own gun goes to the bag.
+  assert.equal(wearPiece(r, "h-mia-1", "laura"), "h-laura-1");
+  assert.equal(r.heroes.laura.gear[0].q, 5);
+  assert.equal(r.heroes.mia.gear[0].q, 0);
+  assert.deepEqual(r.bag.map((p) => [p.slot, p.q]), [[1, 3]]);
+  // From the bag back onto Mia, then Laura's gun into the bag.
+  assert.equal(wearPiece(r, `b-${r.bag[0].id}`, "mia"), "h-mia-1");
+  assert.equal(r.bag.length, 0);
+  const k = wearPiece(r, "h-laura-1", null);
+  assert.match(k, /^b-\d+$/);
+  assert.equal(r.heroes.laura.gear[0].q, 0);
+  assert.equal(wearPiece(r, k, "bella"), k, "only owned heroes wear pieces");
+  assert.deepEqual(pieceBag(r), before, "nothing lost or copied");
+});
+
+test("equipment plan: the best pieces to formation 1, guns to attackers, armor to defenders", () => {
+  const r = emptyRoster();
+  ["bella", "katrina", "licia", "yu_chan", "selena", "sophia"].forEach((id) => ownHero(r, id));
+  ownHero(r, "mia");
+  r.heroes.mia.gear[0] = { q: 5, lv: 50, pr: 12, my: 3 }; // best gun, on a hero in formation 2
+  r.heroes.bella.gear[2] = { q: 4, lv: 30, pr: 0, my: 0 };
+  r.heroes.sophia.gear[3] = { q: 4, lv: 10, pr: 0, my: 0 }; // boots on someone outside the formations
+  addSpare(r, 3, { q: 5, lv: 40, pr: 6, my: 1 }); // the best armor
+  addSpare(r, 1, { q: 4, lv: 20 });
+  r.formations = [["bella", "katrina", "licia", "yu_chan", "selena"], ["mia", null, null, null, null], [null, null, null, null, null]];
+  const before = pieceBag(r);
+  const plan = gearPlan(r);
+  const slot = (f, id, s) => plan.formations[f].heroes.find((h) => h.id === id).slots[s - 1];
+  const role = (id) => HERO_BY_ID[id].role;
+  // The orange gun leaves formation 2 for an attack hero in formation 1.
+  const gun = plan.formations[0].heroes.find((h) => h.slots[0]?.piece.q === 5);
+  assert.equal(role(gun.id), "attack");
+  assert.equal(gun.slots[0].move, "hero");
+  assert.equal(gun.slots[0].from, "mia");
+  assert.equal(slot(1, "mia", 1), null);
+  assert.equal(plan.formations[1].heroes[0].away[0], gun.id, "Mia's gun is shown going to its new wearer");
+  assert.deepEqual(plan.formations[0].heroes.find((h) => h.id === "bella").away, [null, null, slot(0, "bella", 3).move === "keep" ? null : "katrina", null]);
+  // The second gun (purple, a spare) also goes to an attack hero.
+  const gun2 = plan.formations[0].heroes.find((h) => h.slots[0]?.piece.q === 4);
+  assert.equal(role(gun2.id), "attack");
+  assert.equal(gun2.slots[0].move, "bag");
+  // Armor: orange and purple both to the two defense heroes.
+  const armor = plan.formations[0].heroes.filter((h) => h.slots[2]).map((h) => h.id).sort();
+  assert.deepEqual(armor, ["bella", "katrina"]);
+  // Boots come off Sophia (outside the formations) for a defense hero.
+  const boots = plan.formations[0].heroes.find((h) => h.slots[3]);
+  assert.equal(role(boots.id), "defense");
+  assert.equal(boots.slots[3].from, "sophia");
+  // Formation power: the same pieces, moved; formation 1 gains what formation 2 loses and more.
+  assert.ok(plan.formations[0].after > plan.formations[0].before);
+  assert.ok(plan.formations[1].after < plan.formations[1].before);
+  // Gun to Licia's side, spare gun, two armor moves, boots, and Mia's gun taken off.
+  assert.equal(plan.changes, 6);
+  assert.deepEqual(plan.off, []);
+  // Each hero's numbers after the plan match its new gear.
+  for (const h of plan.formations[0].heroes) {
+    const gear = gearTotals(h.slots.map((x) => x?.piece ?? { q: 0, lv: 0, pr: 0, my: 0 }));
+    assert.equal(h.after.atk, heroStats(HERO_BY_ID[h.id], r.heroes[h.id].now, gear).atk);
+  }
+  applyGearPlan(r, plan);
+  assert.deepEqual(pieceBag(r), before, "applying moves pieces, never adds or drops one");
+  assert.equal(r.heroes.mia.gear[0].q, 0);
+  assert.equal(r.heroes.sophia.gear[3].q, 0);
+  assert.equal(r.bag.length, 0);
+  assert.equal(gearPlan(r).changes, 0, "a plan applied twice changes nothing");
+});
+
+test("equipment plan: equal pieces stay put; pieces nobody needs go to the bag", () => {
+  const r = emptyRoster();
+  ["bella", "katrina", "licia"].forEach((id) => ownHero(r, id));
+  r.heroes.katrina.gear[2] = { q: 4, lv: 30, pr: 0, my: 0 };
+  addSpare(r, 3, { q: 4, lv: 30 }); // the same armor as Katrina's
+  r.formations = [["bella", "katrina", "licia", null, null], [null, null, null, null, null], [null, null, null, null, null]];
+  let plan = gearPlan(r);
+  const armor = (id) => plan.formations[0].heroes.find((h) => h.id === id).slots[2];
+  assert.equal(armor("katrina").move, "keep");
+  assert.equal(armor("bella").move, "bag");
+  assert.equal(armor("licia"), null);
+  assert.equal(plan.changes, 1);
+  // Licia holds a purple helmet; two orange spares come in, so Licia's goes to the bag.
+  r.heroes.licia.gear[1] = { q: 4, lv: 30, pr: 0, my: 0 };
+  r.formations[0] = ["licia", null, null, null, null];
+  addSpare(r, 2, { q: 5, lv: 10 });
+  plan = gearPlan(r);
+  assert.equal(plan.formations[0].heroes[0].slots[1].piece.q, 5);
+  assert.deepEqual(plan.off.map((x) => [x.from, x.slot, x.piece.q]), [["licia", 2, 4]]);
+  applyGearPlan(r, plan);
+  assert.ok(r.bag.some((p) => p.slot === 2 && p.q === 4));
+  assert.equal(new Set(r.bag.map((p) => p.id)).size, r.bag.length, "bag ids stay unique");
+});
+
+test("formation suggestions rank heroes without their movable equipment", () => {
+  const r = emptyRoster();
+  ["bella", "katrina", "licia", "yu_chan", "selena"].forEach((id) => ownHero(r, id, 60, 20));
+  ownHero(r, "sophia", 10, 0);
+  // Heavy gear on the weak hero doesn't put it in the formation.
+  r.heroes.sophia.gear = [1, 2, 3, 4].map(() => ({ q: 5, lv: 50, pr: 30, my: 6 }));
+  const [first] = suggestFormations(r);
+  assert.ok(!first.includes("sophia"));
+});
+
+test("saved bags are cleaned on load", () => {
+  const r = loadRoster({
+    heroes: {},
+    bag: [
+      { id: 3, slot: 1, q: 5, lv: 500, pr: 0, my: 0 },
+      { id: 3, slot: 2, q: 4, lv: 5 },
+      { slot: 9, q: 4 },
+      { id: 7, slot: 3, q: 0 },
+      { slot: 4, q: 3, lv: 1 },
+      "junk",
+    ],
+  });
+  assert.deepEqual(r.bag.map((p) => [p.slot, p.q, p.lv]), [[1, 5, 50], [2, 4, 5], [4, 3, 1]]);
+  assert.equal(new Set(r.bag.map((p) => p.id)).size, 3);
+  assert.equal(r.bag[0].id, 3);
+  assert.deepEqual(loadRoster({ heroes: {} }).bag, []);
+  assert.deepEqual(emptyRoster().bag, []);
 });
