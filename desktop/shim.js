@@ -1,6 +1,6 @@
 // Desktop mode of Last Z Simulator. The desktop app (desktop/main.go) serves
-// this script ahead of the app's own and puts the data file's contents in
-// window.__LASTZ_BOOT__. Here the page's localStorage is replaced by one kept
+// this script ahead of the app's own, in its window or the browser, and puts
+// the data file's contents in window.__LASTZ_BOOT__. Here the page's localStorage is replaced by one kept
 // in memory: the app reads and writes it as usual, and every change to the
 // app's keys is sent to the desktop app, which writes the data file. Nothing
 // is saved in the browser.
@@ -179,6 +179,7 @@
     fileName: boot.fileName,
     path: boot.path,
     version: boot.version,
+    window: Boolean(boot.window), // in the app's own window, not a browser
     updatedData: boot.updatedData || null, // when game data from an update check is in use
     flush,
     get,
@@ -186,4 +187,20 @@
     removeUpdate: () => post("/__update"),
   });
   if (boot.notice) say(boot.notice, true);
+
+  // In the app's own window, links to other sites (the sources, say) open in the
+  // default browser, so the window never leaves the app.
+  if (boot.window) {
+    const outside = (e) => {
+      const a = e.target instanceof Element ? e.target.closest("a[href]") : null;
+      if (!a || (e.type === "auxclick" && e.button !== 1)) return;
+      let url;
+      try { url = new URL(a.href, location.href); } catch { return; }
+      if (url.origin === location.origin || !/^https?:$/.test(url.protocol)) return;
+      e.preventDefault();
+      fetch("/__open", { method: "POST", headers: HEADERS, body: JSON.stringify({ url: url.href }) }).catch(() => {});
+    };
+    addEventListener("click", outside, true);
+    addEventListener("auxclick", outside, true);
+  }
 })();

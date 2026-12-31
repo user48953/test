@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -42,13 +43,16 @@ const (
 )
 
 type server struct {
-	store   *store
-	port    int
-	web     fs.FS
-	shim    []byte
-	updates string // folder for game data from an update check
-	client  *http.Client
-	mu      sync.Mutex // guards the updates folder
+	store    *store
+	port     int
+	web      fs.FS
+	shim     []byte
+	updates  string      // folder for game data from an update check
+	windowed atomic.Bool // shown in the app's own window, not a browser
+	client   *http.Client
+	mu       sync.Mutex // guards the updates folder
+	showMu   sync.Mutex
+	show     func() // brings the app's window to the front
 }
 
 func newServer(st *store, port int, web fs.FS, shim []byte, updates string) *server {
@@ -88,6 +92,10 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.download(w, r)
 	case "/__update":
 		s.update(w, r)
+	case "/__show":
+		s.showApp(w, r)
+	case "/__open":
+		s.openLink(w, r)
 	case "/__desktop.js":
 		s.serveBytes(w, r, "desktop.js", s.shim)
 	case "/", "/index.html":
@@ -170,7 +178,7 @@ func (s *server) page(w http.ResponseWriter, r *http.Request) {
 	session, data := s.store.newSession()
 	boot, err := json.Marshal(map[string]any{
 		"session": session, "data": data, "version": version, "notice": startNotice,
-		"fileName": filepath.Base(s.store.path), "path": s.store.path, "updatedData": s.updatedAt(),
+		"fileName": filepath.Base(s.store.path), "path": s.store.path, "updatedData": s.updatedAt(), "window": s.windowed.Load(),
 	})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -191,6 +199,58 @@ func (s *server) page(w http.ResponseWriter, r *http.Request) {
 // startNotice is shown in the page once, when start-up had something to say
 // (a data file that couldn't be read, say).
 var startNotice string
+
+// ---------- the window ----------
+
+func (s *server) setShow(f func()) {
+	s.showMu.Lock()
+	s.show = f
+	s.showMu.Unlock()
+}
+
+// showApp is asked for by a second copy of the program started with the same
+// data file: the app's window comes to the front, or the browser opens it.
+func (s *server) showApp(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || !s.fromPage(r) {
+		http.Error(w, "Not allowed.", http.StatusForbidden)
+		return
+	}
+	s.showMu.Lock()
+	show := s.show
+	s.showMu.Unlock()
+	if show != nil {
+		show()
+	} else {
+		openBrowser(fmt.Sprintf("http://127.0.0.1:%d/", s.port))
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// openLink opens a link to another site (a source, say) in the default
+// browser: the app's window shows only the app.
+func (s *server) openLink(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || !s.fromPage(r) {
+		http.Error(w, "Not allowed.", http.StatusForbidden)
+		return
+	}
+	var body struct {
+		URL string `json:"url"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&body); err != nil {
+		http.Error(w, "The link couldn't be read.", http.StatusBadRequest)
+		return
+	}
+	u, err := url.Parse(body.URL)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
+		http.Error(w, "Only web links can be opened.", http.StatusBadRequest)
+		return
+	}
+	if err := openBrowser(u.String()); err != nil {
+		http.Error(w, "The browser couldn't be opened: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
 
 // ---------- saving ----------
 

@@ -6,9 +6,9 @@ yourself from level 0, or let the **Auto plan** choose for you. Two more tabs pl
 the tank (Mod Vehicle) and your heroes: stats, equipment and formations.
 
 It runs in a browser, on the published claude.ai page, or as a portable Windows
-program (`LastZSimulator.exe`, see [Desktop app](#desktop-app-windows)) that keeps
-your data in a file next to it and can check the community sites for game data
-updates.
+app (`LastZSimulator.exe`, see [Desktop app](#desktop-app-windows)) with a window
+of its own, which keeps your data in a file next to it and can check the
+community sites for game data updates.
 
 The trees are built from five community sources (see [Where the data comes
 from](#where-the-data-comes-from)): 17 trees, 322 research, 2,710 levels, with
@@ -249,25 +249,31 @@ No build step and no dependencies.
 `LastZSimulator.exe` is the whole app in one program for 32-bit (x86) Windows,
 which also runs on 64-bit Windows 10 and 11. Nothing to install:
 
-1. Put `LastZSimulator.exe` in a folder of its own (not straight from a .zip, and
-   not a folder Windows protects, such as Program Files).
-2. Double-click it. A window opens with the app's address
-   (`http://127.0.0.1:47811/`) and your browser opens the app. Keep the window
-   open while you use it; close it to quit. Starting it again while it runs just
-   opens the app again.
+1. Extract `LastZSimulator-windows-x86.zip` (not straight from the .zip) to a
+   folder that isn't protected by Windows, such as Documents (not Program Files).
+2. Double-click `LastZSimulator.exe`. The app opens in a window of its own, with
+   its icon in the taskbar; close the window to quit. Starting it again while it's
+   open brings the window to the front. Links to the community sites open in your
+   web browser.
 3. Everything you enter is saved to `LastZSimulator-data.json` in the same folder,
    after every change. Each start also keeps the previous state in
    `LastZSimulator-data.backup.json`. Copy the folder to keep or move your data;
    the browser version can open the same file (**Open a data file…**).
 
+The window is Microsoft Edge WebView2, which comes with Windows 11 and up-to-date
+Windows 10. Where it's missing, the app opens in the default browser instead,
+with a console window that links to WebView2's free installer and that you close
+to quit; `LastZSimulator.exe -browser` does the same on purpose. The window keeps
+a web cache (no game data) in `%LOCALAPPDATA%\Last Z Simulator`.
+
 Windows may warn that the program is from an unknown publisher, because it isn't
 code-signed: choose **More info → Run anyway** if you trust where you got it. Work
 or school computers may block programs that IT hasn't approved; check with them
-first. The app only listens on this computer (127.0.0.1), only answers pages it
-served itself, and only downloads from the five community sites the update check
-reads. If the folder can't be written to, the data file goes to your user settings
-folder (`%APPDATA%\Last Z Simulator`) and the window says so. If the app is open
-in two tabs, the one opened last saves and the other says so.
+first. Inside, the program serves the app only to this computer (127.0.0.1), only
+answers pages it served itself, and only downloads from the five community sites
+the update check reads. If the folder can't be written to, the data file goes to
+your user settings folder (`%APPDATA%\Last Z Simulator`). If the app is also open
+in a browser tab, the one opened last saves and the other says so.
 
 Game data from the update check is kept in `LastZSimulator-updates` next to the
 data file; delete that folder (or use the update check's button) to go back to the
@@ -275,16 +281,22 @@ numbers the program came with. A newer version of the program ignores it.
 
 ### Build it
 
-Needs [Go](https://go.dev/dl/) 1.22 or later and Node.js:
+Needs [Go](https://go.dev/dl/) 1.22 or later, Node.js, and the internet the first
+time (for Go's modules):
 
 ```sh
-npm run build-exe       # tests and builds dist/LastZSimulator.exe
-node scripts/build-exe.mjs --host   # also builds dist/lastz-simulator for this computer
+npm run build-exe       # tests and builds dist/LastZSimulator.exe and dist/LastZSimulator-windows-x86.zip
+node scripts/build-exe.mjs --host   # also builds dist/lastz-simulator for this computer (browser only)
 ```
 
 The script copies the app into `desktop/web/`, where the Go program embeds it,
-runs the Go tests and cross-compiles for `windows/386`. The program uses only Go's
-standard library.
+writes the icon (the game's app icon with rounded corners), manifest (sharp on
+high-DPI screens) and version details (`desktop/cmd/mkres`), runs the Go tests
+and cross-compiles for `windows/386` as a windowed program. The zip holds the program, `desktop/README.txt` and the
+licenses of what it includes: Go, the WebView2 library
+([jchv/go-webview2](https://github.com/jchv/go-webview2), MIT) with Microsoft's
+WebView2 loader (BSD), and Go's Windows package (BSD). The app window is
+Windows-only; elsewhere the program opens the app in the browser.
 
 ## Run it
 
@@ -323,7 +335,8 @@ restoring; the update check tests check how changes are found and reported. The
 desktop app's tests (`cd desktop && go test`, run by `npm run build-exe`) check the
 data file (saving, the backup, an unreadable file kept aside), that only the last
 page opened saves, that other sites and addresses are refused, and the update
-check's downloads and game data.
+check's downloads and game data, bringing the app forward when it's started
+again, opening only web links in the browser, and the icon and resources.
 
 ## Where the data comes from
 
@@ -422,7 +435,7 @@ npm run check-updates   # downloads the sources and lists what changed, without 
 | `src/datafile.js` | The data file: saving, reading and checking it, and a linked file in the browser |
 | `src/updates.js` | The update check's dialog |
 | `src/sources/` | Reading the sites' pages into game data (`research.js`, `tank.js`, `heroes.js`, `literals.js`), downloading them (`fetch.js`) and listing changes (`diff.js`); shared by the build scripts and the update check |
-| `desktop/` | The desktop app (Go): `main.go` starts it, `server.go` serves the app, saves and downloads, `store.go` keeps the data file, `shim.js` connects the page to it |
+| `desktop/` | The desktop app (Go): `main.go` starts it, `window_windows.go` opens its window, `server.go` serves the app, saves and downloads, `store.go` keeps the data file, `shim.js` connects the page to it, `cmd/mkres` writes the Windows resources, with the game's app icon (`cmd/mkres/icon.png`, from its App Store listing), `README.txt` goes in the zip |
 | `src/tank-data.js` | The tank, generated from wild-hoggs.com (don't edit by hand) |
 | `src/tank.js` | Tank engine: blueprint costs with discounts, modification order, forms, exterior modules, tactical plugins, totals (no DOM) |
 | `src/tank-ui.js` | The Tank tab |

@@ -3,3 +3,4 @@ node_modules/
 sources/raw/
 dist/
 desktop/web/
+desktop/*.syso

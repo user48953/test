@@ -7,12 +7,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 	"testing/fstest"
 )
+
+func init() { openBrowser = func(string) error { return nil } }
 
 func TestSourceHostsMatchTheApp(t *testing.T) {
 	js, err := os.ReadFile("../src/sources/fetch.js")
@@ -264,5 +267,62 @@ func TestPing(t *testing.T) {
 	b, _ := io.ReadAll(w.Body)
 	if !strings.Contains(string(b), `"app":"last-z-simulator"`) {
 		t.Fatalf("ping: %s", b)
+	}
+}
+
+func TestShowAndLinks(t *testing.T) {
+	s, _ := testServer(t)
+	var opened []string
+	openBrowser = func(u string) error { opened = append(opened, u); return nil }
+	defer func() { openBrowser = func(string) error { return nil } }()
+
+	// A second copy asks to show the app: the browser opens it, or the window comes forward.
+	if w := do(s, "POST", "/__show", "", map[string]string{"X-LastZ": "1"}); w.Code != 204 || len(opened) != 1 || opened[0] != "http://127.0.0.1:47811/" {
+		t.Fatalf("show: %d %v", w.Code, opened)
+	}
+	shown := 0
+	s.setShow(func() { shown++ })
+	if w := do(s, "POST", "/__show", "", map[string]string{"X-LastZ": "1"}); w.Code != 204 || shown != 1 || len(opened) != 1 {
+		t.Fatalf("show window: %d %d", w.Code, shown)
+	}
+	if w := do(s, "POST", "/__show", "", nil); w.Code != 403 || shown != 1 {
+		t.Fatalf("show without the header: %d", w.Code)
+	}
+
+	// Links to other sites open in the browser; nothing else does.
+	if w := do(s, "POST", "/__open", `{"url":"https://ztools.co.uk/tools/research/"}`, fromApp); w.Code != 204 || opened[len(opened)-1] != "https://ztools.co.uk/tools/research/" {
+		t.Fatalf("open: %d %v", w.Code, opened)
+	}
+	for _, bad := range []string{`{"url":"file:///C:/Windows/notepad.exe"}`, `{"url":"javascript:alert(1)"}`, `{"url":"https://user@example.com/"}`, `{"url":"/relative"}`} {
+		if w := do(s, "POST", "/__open", bad, fromApp); w.Code != 400 {
+			t.Fatalf("opened %s: %d", bad, w.Code)
+		}
+	}
+	if w := do(s, "POST", "/__open", `{"url":"https://example.com/"}`, map[string]string{"X-LastZ": "1", "Origin": "https://evil.example"}); w.Code != 403 {
+		t.Fatalf("open from another site: %d", w.Code)
+	}
+	if len(opened) != 2 {
+		t.Fatalf("opened: %v", opened)
+	}
+
+	// The page knows whether it's in the window.
+	if bootOf(t, do(s, "GET", "/", "", nil).Body.String())["window"] != false {
+		t.Fatal("window by default")
+	}
+	s.windowed.Store(true)
+	if bootOf(t, do(s, "GET", "/", "", nil).Body.String())["window"] != true {
+		t.Fatal("window not said")
+	}
+}
+
+func TestIconAndResources(t *testing.T) {
+	// The resource generator runs and writes an object file.
+	out := filepath.Join(t.TempDir(), "rsrc.syso")
+	cmd := exec.Command("go", "run", "./cmd/mkres", "2026-12-31-abc1234", out)
+	if b, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("mkres: %v %s", err, b)
+	}
+	if fi, err := os.Stat(out); err != nil || fi.Size() < 10000 {
+		t.Fatalf("resources: %v %v", fi, err)
 	}
 }
