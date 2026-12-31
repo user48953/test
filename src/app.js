@@ -4,7 +4,7 @@ import {
   bonusTotals, researchBonus, treeProgress, treeRequirementText, meetsPct, researchDuration, formatDuration,
 } from "./sim.js";
 import { makeLock, openLock, seal, unseal, isSealed, isLock } from "./vault.js";
-import { $, el, fmt, compact } from "./dom.js";
+import { $, el, fmt, compact, foldAll } from "./dom.js";
 import { loadTank } from "./tank.js";
 import { renderTank } from "./tank-ui.js";
 import { loadRoster } from "./heroes.js";
@@ -2253,6 +2253,8 @@ const initialTab = TABS.includes(location.hash.slice(1))
   ? location.hash.slice(1)
   : TABS.includes(readStorage(TAB_KEY)) ? readStorage(TAB_KEY) : "play";
 
+foldAll(document.body); // the research tabs' panels fold from their headings
+$("#chart-box").closest("[data-fold]")?.addEventListener("foldchange", (e) => e.detail.folded || renderChart());
 buildSettings();
 wireTabs();
 wireChart();

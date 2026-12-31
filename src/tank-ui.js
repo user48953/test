@@ -2,7 +2,7 @@
 // blueprint discounts, how the vehicle's look changes by level, the exterior
 // modules and the tactical plugins.
 
-import { el, fmt, compact, stepper, numberField, kpi } from "./dom.js";
+import { el, fmt, compact, stepper, numberField, kpi, foldAll, foldButtons } from "./dom.js";
 import {
   TANK, MODS, MAX_LEVEL, NODES_PER_MOD, FINAL_LEVEL, FORM_STEPS, HERO_ATK, HERO_DEF, emptyTank, earnedRating, discounts,
   upgradePlan, planFor, levelWithBlueprints, nodeBlocker, finalNodeBlocker, modBlocker, nodesDone, wrenchesLeft, currentMod,
@@ -94,6 +94,7 @@ export function renderTank(root, tank, change) {
     pluginsPanel(tank, totals, change),
     bonusPanel(totals),
   );
+  foldAll(root);
   if (focusId) document.getElementById(focusId)?.focus();
 }
 
@@ -152,12 +153,13 @@ function summaryPanel(tank, totals, earned, change) {
       }, "Max everything"),
       el("button", { type: "button", class: `btn${ui.confirmReset ? " danger" : ""}`, id: "tank-reset", onclick: reset },
         ui.confirmReset ? "Click again to reset" : "Reset tank"),
+      foldButtons("tank", () => document.getElementById("tank-root")),
       ui.message ? el("p", { class: "plan-message", role: "status" }, ui.message) : null));
 }
 
 // How the vehicle looks at each stage, and what it takes to get there.
 function formsPanel(tank, totals) {
-  return el("section", { class: "panel" },
+  return el("section", { class: "panel", "data-fold-key": "tank-forms" },
     el("div", { class: "panel-head" },
       el("h2", {}, "How it changes"),
       el("p", { class: "panel-sub" }, "The vehicle takes a new form when its milestone modification is finished. Wrenches and blueprints are totals from zero.")),
@@ -198,7 +200,7 @@ function upgradePanel(tank, d, earned, change) {
     ...[0, 1, 2, 3, 4, 5].map((n) => el("option", { value: n }, `${n}★`)));
   skillStars.value = String(tank.skill.stars);
 
-  return el("section", { class: "panel" },
+  return el("section", { class: "panel", "data-fold-key": "tank-upgrade" },
     el("div", { class: "panel-head" },
       el("h2", {}, "Upgrade with blueprints"),
       el("p", { class: "panel-sub" }, "Each upgrade spends Modification Blueprints for EXP; enough EXP raises the vehicle a level. Spare EXP carries over.")),
@@ -256,7 +258,7 @@ function modifyPanel(tank, change) {
   const cur = currentMod(tank);
   const spend = spendWrenches(tank, tank.stock.wrenches);
   const openGroup = ui.open ?? GROUPS.findIndex((g) => cur != null && cur >= g.from && cur <= g.to);
-  return el("section", { class: "panel" },
+  return el("section", { class: "panel", "data-fold-key": "tank-modify" },
     el("div", { class: "panel-head" },
       el("h2", {}, "Modify with wrenches"),
       el("p", { class: "panel-sub" }, `Each modification needs the vehicle at its level, the one before it finished, and its ${NODES_PER_MOD} blueprint nodes. Its sub-levels cost Golden Wrenches.`)),
@@ -375,7 +377,7 @@ function finalNodesRow(tank, change) {
 
 function exteriorPanel(tank, totals, change) {
   const left = EXTERIOR.reduce((sum, _, i) => sum + moduleExp(i, tank.exterior[i], Math.max(tank.exterior[i].target ?? MODULE_MAX, tank.exterior[i].level)), 0);
-  return el("section", { class: "panel" },
+  return el("section", { class: "panel", "data-fold-key": "tank-exterior" },
     el("div", { class: "panel-head" },
       el("h2", {}, "Exterior modules"),
       el("p", { class: "panel-sub" }, `Six module slots, Lv 1–${MODULE_MAX}. Up to Lv 7 you merge two equal modules; from Lv 8 you feed modules of the same slot, and that EXP adds bonuses before the next level. Modules give power and troop bonuses, no hero bonus.`)),
@@ -436,7 +438,7 @@ function pluginsPanel(tank, totals, change) {
     for (const [k, v] of Object.entries(c.materials)) cost.materials[k] = (cost.materials[k] ?? 0) + v;
   }
   const mats = Object.entries(cost.materials).map(([k, v]) => `${fmt.format(v)} × ${PLUGINS.materials[k]}`);
-  return el("section", { class: "panel" },
+  return el("section", { class: "panel", "data-fold-key": "tank-plugins" },
     el("div", { class: "panel-head" },
       el("h2", {}, "Tactical plugins"),
       el("p", { class: "panel-sub" }, "Each formation takes four plugins for one faction. A plugin gives that faction's heroes ATK or DEF in its own formation; orange plugins add a troop bonus. Four orange plugins unlock resonance: ATK and DEF for all heroes, by the lowest star count.")),
@@ -525,7 +527,7 @@ function pluginCard(tank, n, k, faction, change) {
 // ---------- bonuses ----------
 
 function bonusPanel(totals) {
-  return el("section", { class: "panel" },
+  return el("section", { class: "panel", "data-fold-key": "tank-bonus" },
     el("div", { class: "panel-head" },
       el("h2", {}, "Tank bonuses"),
       el("p", { class: "panel-sub" }, "Everything your vehicle level, modifications, blueprint nodes and exterior modules give now, plus plugin resonance. Each plugin's own hero and troop bonuses are under its formation above.")),

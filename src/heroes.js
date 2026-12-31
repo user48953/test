@@ -28,6 +28,10 @@ const sum = (list, from, to) => {
 };
 
 // Who beats whom (lastz.gg formation guide): each faction's troops counter one other.
+// Each hero of a formation's own faction adds 5% to its score when the planner
+// compares teams (one guide reports about +5% troop ATK and DEF per matching hero).
+export const FACTION_SCORE = 0.05;
+
 export const COUNTERS = { "wings-of-dawn": "blood-rose", "blood-rose": "guard-of-order", "guard-of-order": "wings-of-dawn" };
 export const counteredBy = (f) => FACTION_IDS.find((x) => COUNTERS[x] === f);
 
@@ -456,7 +460,7 @@ export function suggestFormations(roster, count = FORMATIONS) {
       const own = left.filter((x) => x.hero.faction === faction);
       const team = pickTeam(own, left.filter((x) => x.hero.faction !== faction));
       const same = team.members.filter((x) => x.hero.faction === faction).length;
-      const score = team.power * (1 + 0.05 * same);
+      const score = team.power * (1 + FACTION_SCORE * same);
       if (team.members.length && (!best || score > best.score)) best = { ...team, score };
     }
     if (!best) {
@@ -467,6 +471,78 @@ export function suggestFormations(roster, count = FORMATIONS) {
     out.push(best.ids);
   }
   return out;
+}
+
+// Why each formation looks the way it does, for the formations as they stand
+// (suggested or placed by hand). For formation n, the heroes left are the owned
+// heroes not in formations 1..n-1. `options` is each faction's best team from
+// them, scored the way suggestFormations scores it (power without equipment,
+// +5% per hero of the faction), best first; `pick` is the planner's choice.
+// Each placed hero gets a reason code and its rank among the heroes left of its
+// faction and group (defense, or attack and support), by power. `bench` lists
+// owned heroes in no formation, with why.
+const groupOf = (hero) => (hero.role === "defense" ? "defense" : "other");
+
+export function explainFormations(roster) {
+  const cand = new Map(HEROES.filter((h) => roster.heroes[h.id]?.owned).map((h) => {
+    const e = roster.heroes[h.id];
+    return [h.id, candidate(h, e.now, undefined, outfitTotals(h, e.outfits))];
+  }));
+  const byPower = (a, b) => b.power - a.power || a.id.localeCompare(b.id);
+  const used = new Set();
+  const formations = roster.formations.map((ids, n) => {
+    const left = [...cand.values()].filter((x) => !used.has(x.id));
+    const options = FACTION_IDS.map((faction) => {
+      const own = left.filter((x) => x.hero.faction === faction);
+      const team = pickTeam(own, left.filter((x) => x.hero.faction !== faction));
+      const same = team.members.filter((x) => x.hero.faction === faction).length;
+      return { faction, ids: team.ids, power: team.power, same, score: Math.round(team.power * (1 + FACTION_SCORE * same)), left: own.length };
+    }).filter((o) => o.power > 0).sort((a, b) => b.score - a.score);
+    const filled = ids.filter((id) => id && cand.has(id));
+    const { main, count } = lineupFaction(filled);
+    const power = filled.reduce((sum, id) => sum + cand.get(id).power, 0);
+    const same = main ? count[main] : 0;
+    const mainLeft = (group) => left.filter((x) => x.hero.faction === main && (!group || groupOf(x.hero) === group));
+    const heroes = ids.map((id, i) => {
+      const x = id && cand.get(id);
+      if (!x) return null;
+      const group = groupOf(x.hero);
+      const peers = left.filter((y) => y.hero.faction === x.hero.faction && groupOf(y.hero) === group).sort(byPower);
+      const front = i < FRONT;
+      let reason;
+      if (main && x.hero.faction !== main) reason = mainLeft().length > same ? "off-faction" : "top-up";
+      else if (front) reason = group === "defense" ? "front-defense" : "front-fill";
+      else reason = group === "defense" ? "back-defense" : "back-attack";
+      const rank = 1 + peers.filter((y) => y.power > x.power).length;
+      const tied = peers.filter((y) => y.power === x.power).length > 1;
+      return { id, row: front ? "front" : "back", group, power: x.power, def: x.def, rank, tied, of: peers.length, reason };
+    });
+    const pick = options[0] ?? null;
+    const out = {
+      n,
+      options,
+      pick,
+      matches: !!pick && pick.ids.map((id) => id ?? "").join() === ids.map((id) => id ?? "").join(),
+      current: { faction: main, power, same, score: Math.round(power * (1 + FACTION_SCORE * same)) },
+      mainLeft: main ? { all: mainLeft().length, defense: mainLeft("defense").length, other: mainLeft("other").length } : null,
+      // Heroes of the main faction still free when this formation was filled, not placed in it.
+      spare: main ? mainLeft().filter((x) => !filled.includes(x.id)).sort(byPower).map((x) => x.id) : [],
+      heroes,
+    };
+    filled.forEach((id) => used.add(id));
+    return out;
+  });
+  const mains = formations.map((f) => f.current.faction);
+  const bench = [...cand.values()].filter((x) => !used.has(x.id)).sort(byPower).map((x) => {
+    const n = mains.indexOf(x.hero.faction);
+    if (n < 0) return { id: x.id, power: x.power, reason: "faction" };
+    const group = groupOf(x.hero);
+    const f = roster.formations[n].filter(Boolean);
+    const stronger = f.filter((id) => groupOf(HERO_BY_ID[id]) === group && cand.get(id).power >= x.power).length;
+    const reason = f.length < FORMATION_SIZE ? "room" : stronger ? "outranked" : "weaker-pick";
+    return { id: x.id, power: x.power, reason, n, group, stronger };
+  });
+  return { formations, bench };
 }
 
 // The strongest five of each faction with every hero fully upgraded (no
@@ -607,7 +683,11 @@ export function gearPlan(roster) {
   const assigned = new Map(formations.flat().map((id) => [id, Array(SLOTS).fill(null)]));
   // Prefer, among equal pieces: the hero's own, a spare, one off a hero outside the formations, then the rest.
   const moveCost = (x, id) => (x.wearer === id ? 0 : !x.wearer ? 1 : !placed.has(x.wearer) ? 2 : 3);
-  formations.forEach((ids) => {
+  // A piece's rank in its slot by power (1 = your best; equal pieces share a rank).
+  const rank = (x) => 1 + pieces.filter((y) => y.slot === x.slot && y.stats.power > x.stats.power).length;
+  const total = (slot) => pieces.filter((x) => x.slot === slot).length;
+  const why = formations.map(() => []);
+  formations.forEach((ids, n) => {
     if (!ids.length) return;
     const own = (id) => heroStats(HERO_BY_ID[id], roster.heroes[id].now);
     for (let slot = 1; slot <= SLOTS; slot++) {
@@ -615,9 +695,11 @@ export function gearPlan(roster) {
       const order = [...ids].sort((a, b) => ROLE_RANK[kind][HERO_BY_ID[a].role] - ROLE_RANK[kind][HERO_BY_ID[b].role]
         || own(b)[kind] - own(a)[kind] || a.localeCompare(b));
       const inThis = (x) => (x.wearer && ids.includes(x.wearer) ? 0 : !x.wearer ? 1 : !placed.has(x.wearer) ? 2 : 3);
-      const pool = pieces.filter((x) => x.slot === slot && !taken.has(x.key))
+      const free = pieces.filter((x) => x.slot === slot && !taken.has(x.key));
+      const pool = free
         .sort((a, b) => b.stats.power - a.stats.power || inThis(a) - inThis(b) || a.key.localeCompare(b.key))
         .slice(0, ids.length);
+      why[n].push({ slot, kind, order: order.map((id) => ({ id, own: own(id)[kind] })), total: total(slot), left: free.length, offered: pool.length });
       for (const id of order) {
         if (!pool.length) break;
         const top = pool[0].stats.power;
@@ -648,7 +730,7 @@ export function gearPlan(roster) {
         }
         const move = x.wearer === id ? "keep" : x.wearer ? "hero" : "bag";
         if (move !== "keep") changes++;
-        return { key: x.key, slot: x.slot, piece: x.piece, power: x.stats.power, from: x.wearer, move };
+        return { key: x.key, slot: x.slot, piece: x.piece, power: x.stats.power, effects: x.stats.effects, rank: rank(x), of: total(x.slot), from: x.wearer, move };
       });
       // Where each piece the hero wears now goes, if it leaves: another hero's id, or "bag".
       const away = e.gear.map((p, i) => {
@@ -664,6 +746,7 @@ export function gearPlan(roster) {
     return {
       n,
       heroes,
+      slots: why[n],
       before: heroes.reduce((s, h) => s + h.before.power, 0),
       after: heroes.reduce((s, h) => s + h.after.power, 0),
     };

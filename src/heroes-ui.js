@@ -4,7 +4,7 @@
 // for who should wear what. Portraits and equipment icons are the game's art, as
 // wild-hoggs.com serves it.
 
-import { el, fmt, compact, stepper, kpi } from "./dom.js";
+import { el, fmt, compact, stepper, kpi, foldAll, foldButtons, foldDetails } from "./dom.js";
 import {
   HEROES, HERO_BY_ID, FACTIONS, FACTION_IDS, MAX_LEVEL, WEAPON_MAX, WEAPON_STAR_STEP, SLOTS, FORMATIONS, FRONT, FORMATION_SIZE,
   EQUIPMENT, ORANGE, FORGE_STEPS, COUNTERS, counteredBy, maxStars, skillMax, skillCap, starLabel, bookColor,
@@ -12,6 +12,7 @@ import {
   pieceCost, pieceLimits, pieceCap, pieceMaxCap, cleanPiece, maxPiece, pieceName, pieceQuality, promoteBlocker, forgeBlocker,
   emptyRoster, suggestFormations, idealLineups, lineupNotes, lineupFaction, rosterTotals,
   BAG_MAX, inventory, inventoryTotals, addSpare, setInventoryPiece, removeSpare, wearPiece, gearPlan, applyGearPlan,
+  explainFormations, FACTION_SCORE,
 } from "./heroes.js";
 
 const ui = {
@@ -60,6 +61,7 @@ export function renderHeroes(root, roster, change) {
     planPanel(roster, change),
     guidePanel(),
   );
+  foldAll(root);
   if (focusId) {
     const next = document.getElementById(focusId);
     next?.focus();
@@ -114,6 +116,7 @@ function summaryPanel(roster, t, change) {
       }, "Max every goal"),
       el("button", { type: "button", class: `btn${ui.confirmReset ? " danger" : ""}`, id: "heroes-reset", onclick: reset },
         ui.confirmReset ? "Click again to clear" : "Clear heroes"),
+      foldButtons("heroes", () => document.getElementById("heroes-root")),
       ui.message ? el("p", { class: "plan-message", role: "status" }, ui.message) : null));
 }
 
@@ -131,7 +134,7 @@ function rosterPanel(roster, change) {
     el("select", { id, onchange: (e) => onSet(e.target.value) },
       ...options.map(([v, text]) => el("option", { value: v, selected: v === value }, text))));
   const setFilter = (patch) => change(() => Object.assign(ui.filter, patch));
-  return el("section", { class: "panel" },
+  return el("section", { class: "panel", "data-fold-key": "heroes-roster" },
     el("div", { class: "panel-head" },
       el("h2", {}, "Roster"),
       el("p", { class: "panel-sub" }, `${shown.length} of ${HEROES.length} heroes · open one to plan it`)),
@@ -269,7 +272,7 @@ function statsTable(hero, nowP, goalP, gear, outfits) {
     el("td", { class: "num" }, fmt.format(x)),
     el("td", { class: "num" }, fmt.format(y)),
     el("td", { class: `num ${y > x ? "good-note" : "muted"}` }, y > x ? `+${fmt.format(y - x)}` : "–"));
-  return el("div", { class: "hero-stats" },
+  return el("div", { class: "hero-stats", "data-fold-key": "hero-stats" },
     el("h3", {}, "Stats"),
     el("div", { class: "table-scroll" },
       el("table", { class: "data" },
@@ -299,7 +302,7 @@ function outfitSection(roster, hero, change) {
     const have = (e.outfits ?? []).filter((x) => x !== o.id);
     e.outfits = on ? [...have, o.id] : have;
   });
-  return el("div", { class: "hero-outfits" },
+  return el("div", { class: "hero-outfits", "data-fold-key": "hero-outfits" },
     el("h3", {}, "Outfits"),
     el("p", { class: "muted small-note" }, "Each outfit you own adds hero ATK and power, as wild-hoggs.com counts them.",
       t.count ? ` You own ${t.count} of ${hero.outfits.length}: ATK +${fmt.format(t.atk)}, power +${fmt.format(t.power)}.` : ""),
@@ -326,14 +329,14 @@ function costBox(hero, nowP, goalP, owned) {
     [`${color} skill books`, c.books ? `${fmt.format(c.books)} (${c.booksBySkill.map((b, n) => `${hero.skills[n].name} ${fmt.format(b)}`).join(", ")})` : "0"],
     hero.weapon ? [`${hero.weapon.name} shards`, fmt.format(c.weaponShards)] : null,
   ].filter(Boolean);
-  return el("div", { class: "hero-cost" },
+  return el("div", { class: "hero-cost", "data-fold-key": "hero-cost" },
     el("h3", {}, "Now → goal costs"),
     el("dl", { class: "cost-list" }, ...items.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)])),
     hero.awaken?.season ? el("p", { class: "muted small-note" }, `Awakening opens in Season ${hero.awaken.season}, day ${hero.awaken.day}, after 5★.`) : null);
 }
 
 function skillList(hero) {
-  return el("div", { class: "hero-skills" },
+  return el("div", { class: "hero-skills", "data-fold-key": "hero-skills" },
     el("h3", {}, "Skills"),
     el("ul", {},
       ...hero.skills.map((s) => el("li", {},
@@ -349,7 +352,7 @@ function gearSection(roster, hero, change) {
   const pieces = entry?.gear ?? Array.from({ length: SLOTS }, () => ({ q: 0, lv: 0, pr: 0, my: 0 }));
   const totals = gearTotals(pieces);
   const spares = owned ? inventory(roster).filter((x) => !x.wearer) : [];
-  return el("div", { class: "hero-gear" },
+  return el("div", { class: "hero-gear", "data-fold-key": "hero-gear" },
     el("h3", {}, "Equipment"),
     el("p", { class: "muted small-note" }, hero.role === "defense"
       ? "Defense heroes usually upgrade armor first, attack heroes their gun."
@@ -470,7 +473,7 @@ function inventoryPanel(roster, change) {
   });
   const filters = [[0, "All"], ...EQUIPMENT.slots.map((name, i) => [i + 1, name])];
   const count = (slot) => (slot ? all.filter((x) => x.slot === slot).length : all.length);
-  return el("section", { class: "panel", id: "inventory" },
+  return el("section", { class: "panel", id: "inventory", "data-fold-key": "heroes-inventory" },
     el("div", { class: "panel-head" },
       el("h2", {}, "Equipment inventory"),
       el("p", { class: "panel-sub" }, t.count ? `${t.count} pieces · ${t.worn} worn · ${t.spare} spare · ${compact(t.power)} power` : "No pieces yet")),
@@ -591,7 +594,7 @@ function planPanel(roster, change) {
       el("li", {}, el("b", {}, "Everyone else:"), " heroes outside the formations keep whatever the formations don't need.")),
     el("p", { class: "muted small-note" }, "These are the app's rules of thumb, built on the community advice that attack heroes take the gun first and defense heroes the armor. Power and stats are wild-hoggs.com's numbers. The ATK and DEF columns count the pieces' flat ATK and DEF; percentage bonuses are listed in the inventory but not added in."));
   if (!active.length) {
-    return el("section", { class: "panel", id: "gear-plan" }, head,
+    return el("section", { class: "panel", id: "gear-plan", "data-fold-key": "heroes-plan" }, head,
       el("p", { class: "muted" }, "Place heroes in the formations above, or let the planner do it, and this shows which equipment each of them should wear."),
       el("div", { class: "tank-actions" },
         el("button", {
@@ -614,7 +617,7 @@ function planPanel(roster, change) {
     ui.undo = null;
     ui.planMessage = "Plan undone: everyone wears what they wore before.";
   });
-  return el("section", { class: "panel", id: "gear-plan" }, head,
+  return el("section", { class: "panel", id: "gear-plan", "data-fold-key": "heroes-plan" }, head,
     el("p", { class: "muted small-note" }, inv.count
       ? `Planned from your ${inv.count} pieces (${inv.worn} worn, ${inv.spare} spare).`
       : "You have no equipment yet: set it on your heroes or add spares in the inventory above."),
@@ -623,7 +626,7 @@ function planPanel(roster, change) {
         plan.changes ? `Apply this plan (${plan.changes} change${plan.changes === 1 ? "" : "s"})` : "Everyone already wears the best fit"),
       canUndo ? el("button", { type: "button", class: "btn", id: "plan-undo", onclick: undo }, "Undo") : null,
       ui.planMessage ? el("p", { class: "plan-message", role: "status" }, ui.planMessage) : null),
-    el("div", { class: "plan-grid" }, ...active.map((f) => planCard(f))),
+    el("div", { class: "plan-grid" }, ...active.map((f) => planCard(f, plan))),
     plan.off.length ? el("p", { class: "small-note" }, el("b", {}, "Taken off and kept as spares: "),
       plan.off.map((x) => `${HERO_BY_ID[x.from].name}'s ${pieceName(x.slot, x.piece)} (${pieceLabel(x.piece)})`).join(", "), ".") : null,
     rules);
@@ -631,7 +634,7 @@ function planPanel(roster, change) {
 
 const arrow = (a, b) => (a === b ? fmt.format(a) : `${fmt.format(a)} → ${fmt.format(b)}`);
 
-function planCard(f) {
+function planCard(f, plan) {
   const cell = (h, x, i) => {
     const label = EQUIPMENT.slots[i];
     const to = h.away[i];
@@ -668,7 +671,58 @@ function planCard(f) {
             el("td", { class: "num", "data-label": "ATK" }, arrow(h.before.atk, h.after.atk)),
             el("td", { class: "num", "data-label": "DEF" }, arrow(h.before.def, h.after.def)),
             el("td", { class: "num", "data-label": "Power" }, h.before.power === h.after.power ? compact(h.after.power) : `${compact(h.before.power)} → ${compact(h.after.power)}`));
-        })))));
+        })))),
+    planWhy(f, plan));
+}
+
+// ---------- why: equipment ----------
+
+function planWhy(f, plan) {
+  const inForm = new Map(plan.formations.flatMap((g) => g.heroes.map((h) => [h.id, g.n])));
+  const dest = (to) => (to === "bag" ? "your spares" : `${nameOf(to)}${inForm.get(to) !== f.n ? ` (formation ${inForm.get(to) + 1})` : ""}`);
+  const source = (x) => (x.move === "keep" ? "already wearing it" : x.move === "bag" ? "from your spares"
+    : `taken from ${nameOf(x.from)}${inForm.has(x.from) ? (inForm.get(x.from) !== f.n ? ` (formation ${inForm.get(x.from) + 1})` : "") : " (not in a formation)"}`);
+  const items = f.slots.map((s) => {
+    const name = EQUIPMENT.slots[s.slot - 1];
+    const stat = s.kind === "atk" ? "ATK" : "DEF";
+    const rule = s.kind === "atk"
+      ? "mostly ATK (promotion adds troop damage), so attack heroes come first, then support, then defense"
+      : "mostly DEF (promotion adds troop HP), so defense heroes come first, then support, then attack";
+    let supply;
+    if (!s.total) supply = `You have no ${name} yet: add spares in the inventory.`;
+    else if (!s.left) supply = `All ${plural(s.total, "piece")} went to earlier formations.`;
+    else if (s.offered === s.left) {
+      supply = f.n
+        ? `${s.left === 1 ? "The one" : `All ${s.left}`} left after earlier formations ${s.left === 1 ? "comes" : "come"} here.`
+        : `${s.left === 1 ? "Your only one comes" : `All ${s.left} of yours come`} here.`;
+    } else {
+      supply = `The best ${s.offered} of the ${s.left} ${f.n ? "left after earlier formations" : "you have"} come here; the other ${s.left - s.offered} stay for later formations or spares.`;
+    }
+    const rows = s.order.map((o) => {
+      const h = f.heroes.find((x) => x.id === o.id);
+      return { id: o.id, own: o.own, x: h.slots[s.slot - 1], away: h.away[s.slot - 1] };
+    });
+    const without = rows.filter((r) => !r.x);
+    return el("li", {},
+      el("b", {}, name), `: ${rule}; between heroes of the same role, the higher own ${stat} goes first. ${supply}`,
+      s.offered ? el("div", { class: "why-order" }, el("span", { class: "muted" }, "Order: "),
+        rows.map((r) => `${nameOf(r.id)} (${ROLE[HERO_BY_ID[r.id].role].toLowerCase()}, ${stat} ${fmt.format(r.own)})`).join(" › ")) : null,
+      el("ul", {},
+        ...rows.filter((r) => r.x).map((r) => el("li", {},
+          el("b", {}, nameOf(r.id)), ` gets ${pieceName(s.slot, r.x.piece)} ${pieceLabel(r.x.piece)}: `,
+          `${r.x.rank === 1 ? `your best ${name}` : `your ${ord(r.x.rank)} best of ${r.x.of}`}, ${compact(r.x.power)} power, ${source(r.x)}. `,
+          r.away ? `Their old one goes to ${dest(r.away)}. ` : "",
+          el("span", { class: "muted" }, `Adds ${r.x.effects.map(effectText).join(" · ")}.`))),
+        without.length && s.total ? el("li", { class: "muted" },
+          `${listNames(without.map((r) => r.id))}: no ${name} left for ${without.length === 1 ? "this hero" : "them"}`,
+          without.some((r) => r.away) ? ` (${without.filter((r) => r.away).map((r) => `${nameOf(r.id)}'s goes to ${dest(r.away)}`).join("; ")})` : "", ".") : null));
+  });
+  const gains = f.heroes.filter((h) => h.after.power !== h.before.power)
+    .sort((a, b) => Math.abs(b.after.power - b.before.power) - Math.abs(a.after.power - a.before.power))
+    .map((h) => `${nameOf(h.id)} ${h.after.power > h.before.power ? "+" : "−"}${compact(Math.abs(h.after.power - h.before.power))}`);
+  return foldDetails(`why-plan-${f.n}`, "Why each piece goes where", { class: "why", id: `why-plan-${f.n}` },
+    gains.length ? el("p", { class: "small-note" }, el("b", {}, "Power changes: "), gains.join(" · "), ".") : null,
+    el("ul", { class: "why-list why-slots" }, ...items));
 }
 
 // ---------- formations ----------
@@ -677,7 +731,8 @@ function formationPanel(roster, change) {
   const owned = HEROES.filter((h) => roster.heroes[h.id]?.owned);
   const used = new Map();
   roster.formations.forEach((f, n) => f.forEach((id) => id && used.set(id, n)));
-  return el("section", { class: "panel" },
+  const ex = explainFormations(roster);
+  return el("section", { class: "panel", "data-fold-key": "heroes-formations" },
     el("div", { class: "panel-head" },
       el("h2", {}, "Formations"),
       el("p", { class: "panel-sub" }, "Two heroes in front, three behind. Each hero can stand in one formation.")),
@@ -694,11 +749,12 @@ function formationPanel(roster, change) {
         onclick: () => change((r) => (r.formations = Array.from({ length: FORMATIONS }, () => Array(FORMATION_SIZE).fill(null)))),
       }, "Clear formations"),
       owned.length ? null : el("p", { class: "muted small-note" }, "Tick the heroes you own in the roster to fill formations.")),
-    el("div", { class: "form-grid" }, ...roster.formations.map((ids, n) => formationCard(roster, ids, n, owned, used, change))),
+    el("div", { class: "form-grid" }, ...roster.formations.map((ids, n) => formationCard(roster, ids, n, owned, used, change, ex.formations[n]))),
+    benchWhy(ex),
     referenceLineups());
 }
 
-function formationCard(roster, ids, n, owned, used, change) {
+function formationCard(roster, ids, n, owned, used, change, why) {
   const { main, count } = lineupFaction(ids);
   const notes = lineupNotes(roster, ids);
   const power = ids.filter(Boolean).reduce((s, id) => s + heroNow(roster, id).power.total, 0);
@@ -730,7 +786,102 @@ function formationCard(roster, ids, n, owned, used, change) {
     power ? el("p", { class: "small-note" }, `${compact(power)} hero power`) : null,
     main ? el("p", { class: "small-note" },
       `${FACTIONS[main].troop} troops beat ${FACTIONS[COUNTERS[main]].troop}s and lose to ${FACTIONS[counteredBy(main)].troop}s.`) : null,
-    notes.length ? el("ul", { class: "form-notes" }, ...notes.map((x) => el("li", { class: x.kind === "warn" ? "warn-note" : x.kind === "good" ? "good-note" : "muted" }, x.text))) : null);
+    notes.length ? el("ul", { class: "form-notes" }, ...notes.map((x) => el("li", { class: x.kind === "warn" ? "warn-note" : x.kind === "good" ? "good-note" : "muted" }, x.text))) : null,
+    formationWhy(why));
+}
+
+// ---------- why: formations ----------
+
+const ord = (n) => {
+  const v = n % 100;
+  return `${n}${["th", "st", "nd", "rd"][(v - 20) % 10] || ["th", "st", "nd", "rd"][v] || "th"}`;
+};
+const nameOf = (id) => HERO_BY_ID[id].name;
+const listNames = (ids) => (ids.length < 3 ? ids.map(nameOf).join(" and ") : `${ids.slice(0, -1).map(nameOf).join(", ")} and ${nameOf(ids.at(-1))}`);
+const groupText = (group) => (group === "defense" ? "defense heroes" : "attack and support heroes");
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+// "The strongest of 4 Blood Rose defense heroes left.", "Tied for 2nd strongest of…",
+// "The only Blood Rose defense hero left."
+function rankLine(h, one, many) {
+  if (h.of === 1) return `The only ${one} left.`;
+  const r = h.rank === 1 ? (h.tied ? "Tied for strongest" : "The strongest") : `${h.tied ? "Tied for" : "The"} ${ord(h.rank)} strongest`;
+  return `${r} of ${h.of} ${many} left.`;
+}
+
+function heroWhy(f, h, i) {
+  const hero = HERO_BY_ID[h.id];
+  const main = f.current.faction;
+  const F = FACTIONS[main].name;
+  const own = FACTIONS[hero.faction].name;
+  const left = f.mainLeft;
+  let text;
+  switch (h.reason) {
+    case "front-defense":
+      text = `a defense hero, and defense heroes hold the front row, where enemies strike first. ${rankLine(h, `${own} defense hero`, `${own} defense heroes`)}`;
+      break;
+    case "front-fill":
+      text = `${F} had ${left.defense ? `only ${plural(left.defense, "defense hero", "defense heroes")}` : "no defense heroes"} left, so the sturdiest of the rest (DEF ${fmt.format(h.def)}) holds this front spot. A defense hero would hold it better.`;
+      break;
+    case "back-attack":
+      text = `${ROLE[hero.role].toLowerCase()} heroes ${hero.role === "support" ? "back the team up" : "deal the damage"} from the back row. ${rankLine(h, `${own} attack or support hero`, `${own} attack and support heroes`)}`;
+      break;
+    case "back-defense":
+      text = `a defense hero in the back: ${F} had ${left.other ? `only ${plural(left.other, "attack or support hero", "attack and support heroes")}` : "no attack or support heroes"} left, so its next strongest hero takes the spot.`;
+      break;
+    case "top-up":
+      text = `from ${own}: ${F} had only ${plural(left.all, "hero")} left, so the strongest hero from another faction fills the slot. It doesn't count toward the ${F} bonus.`;
+      break;
+    default: // off-faction
+      text = `from ${own}, placed by hand: ${listNames(f.spare.slice(0, 3))}${f.spare.length > 3 ? " and others" : ""} from ${F} ${f.spare.length === 1 ? "is" : "are"} still free, and would add to the faction bonus.`;
+  }
+  const where = i < FRONT ? `Front ${i + 1}` : `Back ${i - FRONT + 1}`;
+  return el("li", {}, el("b", {}, `${where} · ${hero.name}`), ` (${ROLE[hero.role]}, ${compact(h.power)} power): `, text);
+}
+
+function formationWhy(f) {
+  if (!f || !f.heroes.some(Boolean) || !f.current.faction) return null;
+  const main = f.current.faction;
+  const F = FACTIONS[main].name;
+  const pick = f.pick;
+  const bonus = (same) => (1 + FACTION_SCORE * same).toFixed(2);
+  // A team with more raw power that lost on the faction bonus, if any.
+  const stronger = pick && f.options.find((o) => o.faction !== pick.faction && o.power > pick.power);
+  const ties = pick ? f.options.filter((o) => o.score === pick.score).length : 0;
+  const placed = f.heroes.filter(Boolean).length;
+  const mixed = f.current.same <= 1 && placed > 1;
+  const intro = mixed
+    ? `A mixed team: no faction has enough heroes left (${f.n ? "after earlier formations" : "among yours"}) for a team of its own, so the planner takes the strongest heroes left, defense heroes in front.${ties > 1 ? ` The faction teams all score the same, so the faction shown is just the first in the planner's order.` : ""}`
+    : `Built around ${F}. For each faction the planner builds its best team from the heroes left (${f.n ? "those not in earlier formations" : "all your heroes"}) and scores it: power without equipment × (1 + ${FACTION_SCORE * 100}% per hero of that faction). ${F} scores highest${ties > 1 ? ` (tied; the planner keeps the first in its order)` : ""}.`;
+  return foldDetails(`why-form-${f.n}`, "Why this lineup", { class: "why", id: `why-form-${f.n}` },
+    el("p", { class: "small-note" },
+      f.matches ? intro : `This lineup was changed by hand. It leans on ${F} (${f.current.same} of ${placed}). Here is how the planner scores the options from the heroes left:`,
+      stronger && f.matches && !mixed ? ` ${FACTIONS[stronger.faction].name}'s best team has more raw power (${compact(stronger.power)} vs ${compact(pick.power)}), but only ${stronger.same} of its heroes ${stronger.same === 1 ? "is" : "are"} ${FACTIONS[stronger.faction].name}, so the faction bonus puts ${F} ahead.` : ""),
+    el("ul", { class: "why-scores" }, ...f.options.map((o) => el("li", { class: pick && o.faction === pick.faction ? "is-pick" : "" },
+      el("b", {}, FACTIONS[o.faction].name),
+      `: ${compact(o.power)} × ${bonus(o.same)} (${o.same} of 5 from ${FACTIONS[o.faction].name}) = ${compact(o.score)}`,
+      pick && o.faction === pick.faction ? " · the planner's pick" : ""))),
+    !f.matches ? el("p", { class: "small-note" }, `This lineup: ${compact(f.current.power)} × ${bonus(f.current.same)} = ${compact(f.current.score)}.`,
+      pick ? ` The planner would put ${listNames(pick.ids.slice(0, FRONT).filter(Boolean))} in front and ${listNames(pick.ids.slice(FRONT).filter(Boolean))} behind.` : "") : null,
+    el("ul", { class: "why-list" }, ...f.heroes.map((h, i) => (h ? heroWhy(f, h, i) : null))),
+    el("p", { class: "muted small-note" }, "Power here leaves out equipment, which can move between heroes (see the equipment plan); outfits count. The 5% per hero is one guide's estimate of the faction bonus."));
+}
+
+// Owned heroes in no formation, and why.
+function benchWhy(ex) {
+  if (!ex.bench.length || !ex.formations.some((f) => f.heroes.some(Boolean))) return null;
+  const line = (b) => {
+    const hero = HERO_BY_ID[b.id];
+    const F = FACTIONS[hero.faction].name;
+    let text;
+    if (b.reason === "outranked") text = `Formation ${b.n + 1} is built around ${F} and already has ${b.stronger} stronger ${F} ${groupText(b.group)}.`;
+    else if (b.reason === "room") text = `Formation ${b.n + 1} (${F}) has an empty slot: Suggest from my heroes would fill it.`;
+    else if (b.reason === "weaker-pick") text = `Formation ${b.n + 1} (${F}) was set by hand and leaves out this stronger hero; Suggest from my heroes would reconsider.`;
+    else text = `No formation is built around ${F}: the other factions' teams scored higher, and alone in another faction's team this hero adds no faction bonus.`;
+    return el("li", {}, el("b", {}, hero.name), ` (${F}, ${ROLE[hero.role]}, ${compact(b.power)} power): `, text);
+  };
+  return foldDetails("why-bench", `Heroes not in a formation (${ex.bench.length})`, { class: "why", id: "why-bench" },
+    el("ul", { class: "why-list" }, ...ex.bench.map(line)));
 }
 
 function referenceLineups() {
@@ -748,7 +899,7 @@ function referenceLineups() {
 
 function guidePanel() {
   const item = (title, text) => el("li", {}, el("b", {}, title), ` ${text}`);
-  return el("section", { class: "panel" },
+  return el("section", { class: "panel", "data-fold-key": "heroes-guide", "data-fold-default": "folded" },
     el("div", { class: "panel-head" },
       el("h2", {}, "Placement guide"),
       el("p", { class: "panel-sub" }, "Rules of thumb from community guides. Check them on the formation screen in the game.")),

@@ -102,7 +102,15 @@ their real names, links, level counts, costs, bonuses and power.
   extra and keeps the best; each hero is used once. Each formation shows its main
   faction, the troops to send, what they beat and lose to, and warnings (attack
   heroes in front, empty slots, mixed factions). A reference table lists each
-  faction's strongest five with every hero fully upgraded.
+  faction's strongest five with every hero fully upgraded. **Why this lineup**
+  (under each formation) shows the planner's working: each faction's best team
+  from the heroes left, its power, how many of its heroes share the faction and
+  its score (power × 1.05 per matching hero), which one won and, when a team
+  with more raw power lost, why; then a line per hero on why it stands where it
+  does (defense heroes hold the front, attackers deal damage from the back, its
+  rank among its faction's heroes left, or why a hero from another faction
+  fills a gap), and for a hand-made lineup what the planner would pick instead.
+  **Heroes not in a formation** says why each benched hero sits out.
 - **Equipment inventory**: every equipment piece you have in one list: what your
   owned heroes wear and the spares in your bag (add up to 200 by slot and
   quality). Each piece shows its upgrades, stats and power; open one to set its
@@ -117,7 +125,11 @@ their real names, links, level counts, costs, bonuses and power.
   own, a hero keeps an equal piece it already wears, and spares are used before
   taking a piece off another hero. The plan shows each hero's pieces (kept, from
   spares or from whom, and where the old one goes), ATK, DEF and power before and
-  after, and each formation's power. **Apply this plan** carries it out (pieces
+  after, and each formation's power. **Why each piece goes where** walks through
+  each slot: how many pieces reach the formation, the order heroes are served in
+  (with their own ATK or DEF), which piece each hero gets (its rank among yours,
+  power, where it comes from and what it adds) and where displaced pieces go.
+  **Apply this plan** carries it out (pieces
   taken off go to the bag), and **Undo** puts everything back. These are the
   app's rules of thumb built on the community advice that attack heroes take the
   gun first and defense heroes the armor; percentage bonuses are shown but not
@@ -128,6 +140,12 @@ their real names, links, level counts, costs, bonuses and power.
   faction bonus size (about +5% troop ATK and DEF per matching hero, +10% troop
   capacity at five) is one guide's report and is worth checking on the formation
   screen in the game.
+
+**Folding sections**: every section's heading in the Start from zero, Auto plan,
+Tank and Heroes tabs folds it away (click again to show it), and so do the parts
+of an open hero (skills, stats, costs, outfits, equipment). The Tank and Heroes
+tabs also have **Collapse all** and **Expand all**. What you fold stays folded in
+this browser; the placement guide and the "why" explanations start folded.
 
 **Game accounts**: keep a separate setup for each of your Last Z accounts (a main
 and farm accounts, say). Pick one from **Game account** at the top of the page, or
@@ -213,7 +231,9 @@ costs, equipment caps and steps, exterior module EXP and bonuses, tactical plugi
 stats, costs and resonance, outfit ATK and power, the equipment inventory (adding,
 moving and editing pieces without losing or copying any), the equipment plan
 (best pieces to formation 1, guns to attackers, armor to defenders, equal pieces
-staying put), formation suggestions and that
+staying put), the explanations behind formations and the plan (faction scores,
+each hero's reason and rank, the bench, the order heroes are served per slot),
+formation suggestions and that
 saved data is cleaned on load.
 
 ## Where the data comes from
@@ -310,7 +330,7 @@ before writing. `npm test` then checks the result.
 | `src/hero-data.js` | Heroes and equipment, generated from wild-hoggs.com (don't edit by hand) |
 | `src/heroes.js` | Hero engine: stats, power, costs, equipment, outfits, formation suggestions, equipment inventory and plan (no DOM) |
 | `src/heroes-ui.js` | The Heroes tab |
-| `src/dom.js` | DOM and number helpers shared by the UI modules |
+| `src/dom.js` | DOM and number helpers shared by the UI modules, and the foldable sections |
 | `src/app.js` | UI: settings, free planning, real-time play, auto plan, chart, tree map, research details, tabs, accounts and saving |
 | `scripts/fetch-sources.sh` | Downloads the sources into `sources/raw/` |
 | `scripts/build-research-data.mjs` | Builds `src/research-data.js` from them |

@@ -6,6 +6,7 @@ import {
   pieceStats, pieceCost, maxPiece, promoteBlocker, forgeBlocker, gearTotals, pieceLimits, emptyRoster, ensureEntry, loadRoster,
   suggestFormations, idealLineups, lineupNotes, lineupFaction, rosterTotals, bookColor, outfitTotals, heroNow,
   BAG_MAX, inventory, inventoryTotals, addSpare, setInventoryPiece, removeSpare, wearPiece, gearPlan, applyGearPlan,
+  explainFormations, FACTION_SCORE,
 } from "../src/heroes.js";
 
 const total = (list) => list.reduce((a, b) => a + b, 0);
@@ -448,4 +449,84 @@ test("saved bags are cleaned on load", () => {
   assert.equal(r.bag[0].id, 3);
   assert.deepEqual(loadRoster({ heroes: {} }).bag, []);
   assert.deepEqual(emptyRoster().bag, []);
+});
+
+// ---------- explanations ----------
+
+test("formation explanations: faction scores, each hero's reason and rank, and the bench", () => {
+  const r = emptyRoster();
+  ["bella", "katrina", "licia", "yu_chan", "selena", "sophia"].forEach((id) => ownHero(r, id, 60, 20));
+  ownHero(r, "sophia", 40, 10); // the weakest Blood Rose attacker
+  r.formations = suggestFormations(r, 1).concat([Array(5).fill(null), Array(5).fill(null)]);
+  let ex = explainFormations(r);
+  const [f] = ex.formations;
+  assert.equal(f.matches, true);
+  assert.equal(f.pick.faction, "blood-rose");
+  assert.equal(f.current.faction, "blood-rose");
+  assert.equal(f.current.same, 5);
+  assert.equal(f.current.score, Math.round(f.current.power * (1 + 5 * FACTION_SCORE)));
+  // Options are sorted best first and the pick is the first.
+  assert.ok(f.options.every((o, i) => i === 0 || o.score <= f.options[i - 1].score));
+  assert.deepEqual(f.heroes.map((h) => h.reason), ["front-defense", "front-defense", "back-attack", "back-attack", "back-attack"]);
+  assert.deepEqual(f.heroes.map((h) => h.row), ["front", "front", "back", "back", "back"]);
+  // Bella and Katrina are equal: both tied for strongest of the two defense heroes.
+  assert.ok(f.heroes.slice(0, 2).every((h) => h.rank === 1 && h.tied && h.of === 2));
+  assert.ok(f.heroes.slice(2).every((h) => h.of === 4 && h.rank <= 3));
+  assert.deepEqual(f.spare, ["sophia"]);
+  // Sophia sits out: three stronger Blood Rose attackers hold the back row.
+  assert.deepEqual(ex.bench.map((b) => [b.id, b.reason, b.n, b.stronger]), [["sophia", "outranked", 0, 3]]);
+  // Swap a Blood Rose attacker for an outside hero by hand: it reads as off-faction, and the pick differs.
+  ownHero(r, "mia", 60, 20);
+  r.formations[0][4] = "mia";
+  ex = explainFormations(r);
+  assert.equal(ex.formations[0].matches, false);
+  assert.equal(ex.formations[0].heroes[4].reason, "off-faction");
+  assert.equal(ex.formations[0].current.same, 4);
+  // Empty formations explain nothing; a hero whose faction leads no formation says so.
+  assert.deepEqual(ex.formations[1].heroes, Array(5).fill(null));
+  const benched = Object.fromEntries(ex.bench.map((b) => [b.id, b.reason]));
+  assert.equal(benched.sophia, "outranked");
+});
+
+test("formation explanations: top-ups and fills when a faction runs short", () => {
+  const r = emptyRoster();
+  ownHero(r, "laura", 60, 25); // Wings of Dawn, defense
+  ownHero(r, "alma", 30, 5); // Wings of Dawn, defense
+  ownHero(r, "mia", 60, 25); // Guard of Order, defense
+  ownHero(r, "sophia", 60, 20); // Blood Rose, attack
+  r.formations = suggestFormations(r);
+  const [f] = explainFormations(r).formations;
+  const by = Object.fromEntries(f.heroes.filter(Boolean).map((h) => [h.id, h.reason]));
+  assert.equal(f.current.faction, "wings-of-dawn");
+  assert.equal(by.laura, "front-defense");
+  assert.equal(by.mia, "top-up");
+  assert.equal(by.sophia, "top-up");
+  assert.equal(by.alma, "back-defense");
+  assert.deepEqual(f.mainLeft, { all: 2, defense: 2, other: 0 });
+});
+
+test("equipment plan explanations: hero order per slot and piece ranks", () => {
+  const r = emptyRoster();
+  ["bella", "katrina", "licia", "yu_chan", "selena"].forEach((id) => ownHero(r, id));
+  addSpare(r, 1, { q: 5, lv: 50 });
+  addSpare(r, 1, { q: 4, lv: 20 });
+  addSpare(r, 1, { q: 3, lv: 5 });
+  r.formations = [["bella", "katrina", "licia", "yu_chan", "selena"], Array(5).fill(null), Array(5).fill(null)];
+  const plan = gearPlan(r);
+  const [guns, , armor] = plan.formations[0].slots;
+  assert.equal(guns.kind, "atk");
+  assert.deepEqual(guns.order.slice(0, 3).map((o) => HERO_BY_ID[o.id].role), ["attack", "attack", "attack"]);
+  assert.deepEqual(guns.order.slice(3).map((o) => HERO_BY_ID[o.id].role), ["defense", "defense"]);
+  assert.ok(guns.order.every((o, i) => i === 0 || HERO_BY_ID[o.id].role !== HERO_BY_ID[guns.order[i - 1].id].role || o.own <= guns.order[i - 1].own));
+  assert.deepEqual([guns.total, guns.left, guns.offered], [3, 3, 3]);
+  assert.equal(armor.kind, "def");
+  assert.equal(HERO_BY_ID[armor.order[0].id].role, "defense");
+  assert.deepEqual([armor.total, armor.left, armor.offered], [0, 0, 0]);
+  // The first hero in gun order gets your best gun, the second the next.
+  const gunOf = (id) => plan.formations[0].heroes.find((h) => h.id === id).slots[0];
+  assert.equal(gunOf(guns.order[0].id).rank, 1);
+  assert.equal(gunOf(guns.order[1].id).rank, 2);
+  assert.equal(gunOf(guns.order[2].id).rank, 3);
+  assert.equal(gunOf(guns.order[0].id).of, 3);
+  assert.ok(gunOf(guns.order[0].id).effects.some((e) => e.name === "Hero ATK"));
 });
