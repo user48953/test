@@ -6,7 +6,7 @@ set -eu
 
 OUT="${1:-sources/raw}"
 mkdir -p "$OUT"
-UA="Mozilla/5.0 (X11; Linux x86_64) last-z-research-sim data build"
+UA="Mozilla/5.0 (X11; Linux x86_64) last-z-simulator data build"
 
 get() {
   curl -fsSL --retry 3 --max-time 60 -A "$UA" -o "$OUT/$1" "$2"

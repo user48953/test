@@ -1,4 +1,4 @@
-// Research trees and default settings for the Last Z research simulator.
+// Research trees and default settings for Last Z Simulator.
 //
 // The trees come from four community sources (lastz.fandom.com, ztools.co.uk,
 // gamides.com and lastz.gg) and are generated into research-data.js by

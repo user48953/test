@@ -69,9 +69,13 @@ test("New Home matches lastz.fandom.com", () => {
 });
 
 test("badge totals match the sources", () => {
-  assert.equal(treeBadges("unitSpecialTraining"), 1_488_100); // ztools.co.uk, lastz.gg, gamides.com
-  assert.equal(treeBadges("allianceRecognition"), 356_770); // ztools.co.uk, lastz.gg, gamides.com
-  assert.equal(treeBadges("militaryStrategies"), 79_816); // ztools.co.uk, gamides.com
+  // ztools.co.uk's level-by-level costs (lastz.gg agrees level by level for Unit
+  // Special Training). gamides.com's totals are lower (1,488,100, 356,770 and
+  // 79,816); each tree's notes say so.
+  assert.equal(treeBadges("unitSpecialTraining"), 1_500_300);
+  assert.equal(treeBadges("allianceRecognition"), 360_350);
+  assert.equal(treeBadges("militaryStrategies"), 80_116);
+  assert.ok(TREES.find((t) => t.id === "unitSpecialTraining").notes.some((n) => n.includes("1,488,100")));
   for (const id of ["shooterTraining", "assaulterTraining", "riderTraining"]) {
     assert.equal(treeBadges(id), 1_440_070, id); // lastz.gg
   }
@@ -83,7 +87,8 @@ test("estimates are flagged and published numbers are not", () => {
   assert.ok(!farming.estCost.has(1));
   assert.deepEqual([...farming.estCost], [2, 3, 4, 5]);
   assert.equal(catalog.nodes.filter((n) => n.treeId === "newHome" && n.estCost.size).length, 0);
-  assert.ok(catalog.nodes.filter((n) => n.treeId === "field").every((n) => n.estPower));
+  // Field and Army Building power is published (ztools.co.uk), not estimated.
+  assert.ok(catalog.nodes.filter((n) => ["field", "armyBuilding"].includes(n.treeId)).every((n) => !n.estPower && n.powerAt(1) > 0));
   assert.ok(catalog.nodes.filter((n) => n.treeId === "shelterManager").every((n) => n.estLinks));
 });
 

@@ -1,15 +1,20 @@
-# Last Z Research Simulator
+# Last Z Simulator
 
-A browser app that simulates how a Last Z: Survival Shooter account works through
-the Laboratory research trees. Start from zero and choose every upgrade yourself,
-or let the auto plan choose for you. Two more tabs plan the tank (Mod Vehicle) and
-your heroes: stats, equipment and formations.
+A companion app for Last Z: Survival Shooter. The **Research Lab** simulates how an
+account works through the Laboratory research trees: choose every upgrade
+yourself from level 0, or let the **Auto plan** choose for you. Two more tabs plan
+the tank (Mod Vehicle) and your heroes: stats, equipment and formations.
+
+It runs in a browser, on the published claude.ai page, or as a portable Windows
+program (`LastZSimulator.exe`, see [Desktop app](#desktop-app-windows)) that keeps
+your data in a file next to it and can check the community sites for game data
+updates.
 
 The trees are built from five community sources (see [Where the data comes
 from](#where-the-data-comes-from)): 17 trees, 322 research, 2,710 levels, with
 their real names, links, level counts, costs, bonuses and power.
 
-**Start from zero** (the first tab) has two rule sets:
+**Research Lab** (the first tab) has two rule sets:
 
 - **Free planning** (default): everything starts at level 0. Tap **+** on any
   research to upgrade it instantly, or **Max tree** to take every research in a
@@ -147,7 +152,7 @@ their real names, links, level counts, costs, bonuses and power.
   capacity at five) is one guide's report and is worth checking on the formation
   screen in the game.
 
-**Folding sections**: every section's heading in the Start from zero, Auto plan,
+**Folding sections**: every section's heading in the Research Lab, Auto plan,
 Tank and Heroes tabs folds it away (click again to show it), and so do the parts
 of an open hero (skills, stats, costs, outfits, equipment). The Tank and Heroes
 tabs also have **Collapse all** and **Expand all**. What you fold stays folded in
@@ -161,23 +166,52 @@ zero with default settings. Switching saves the account you're leaving first.
 
 **Account passwords**: in **Manage accounts** you can give the open account a
 password (at least 6 characters), change it, remove it, or lock the account again.
-A password encrypts that account's settings, plan, game, tank and heroes in your browser before
-they're saved anywhere (AES-256-GCM, key derived from the password with PBKDF2,
-310,000 rounds; see `src/vault.js`). Without the password nobody can open them,
-including anyone else using your browser or your claude.ai sign-in. Account names
-stay readable. The password is never stored, so if you forget it, that account's
-data can't be recovered. An unlocked account stays unlocked until you reload or
-lock it; a locked one shows an **Unlock** button and saves nothing until unlocked.
+A password encrypts that account's settings, plan, game, tank and heroes before
+they're saved anywhere: in the browser, in a data file or in a claude.ai account.
+The data is encrypted with a random key (AES-256-GCM), and that key is stored
+encrypted with a key derived from the password (PBKDF2-SHA-256, 310,000 rounds;
+see `src/vault.js`). Without the password nobody can open the data, including
+anyone else using your browser, your computer or your data file. Account names
+stay readable. The password itself is never stored.
 
-**Saving**: your settings, your free plan, your real-time game, your tank and your heroes save as you go.
-On the published claude.ai page, signed in, they save to your own records for the
-page, which nobody else can read (not even the page's owner) and which follow you
-to any device, along with your list of game accounts; the header says "Saved to
-your claude.ai account". Anywhere else (or signed
-out) they save in the browser only. People you share the page with need
-Contributor access to save their own; Viewers and Commenters save in their
-browser only. Long games are stored compactly (a fully researched game is about
-128 KB of the 256 KB each record allows).
+**Secret question**: with the password you can set a secret question and answer
+(and later change or remove them). If you forget the password, **Forgot the
+password?** on the unlock screen asks the question; the right answer opens the
+data and lets you choose a new password. The answer isn't stored either: it's a
+second key to the same data, so capitals, accents and extra spaces don't matter,
+and anyone who knows or guesses the answer can open the account. Pick an answer
+others can't look up. Without a question, a forgotten password can't be
+recovered. An unlocked account stays unlocked until you reload or lock it; a
+locked one shows an **Unlock** button and saves nothing until unlocked.
+
+**Saving**: your settings, your free plan, your real-time game, your tank and your
+heroes save as you go: in the browser and, under **Manage accounts → Your data**:
+
+- **Save to a file…** keeps everything in a data file you pick
+  (`LastZSimulator-data.json` by default). In Edge and Chrome the file stays linked
+  and every change is saved to it (after a reload the browser asks again: click
+  **Keep saving to the file**); elsewhere the file is downloaded, so save again
+  after changes. **Open a data file…** replaces what's saved with a file's
+  contents, after saying what it holds.
+- In the **desktop app**, everything is saved to the data file next to the program
+  automatically, and nothing is kept in the browser.
+- On the published claude.ai page, **Also save to my claude.ai account** (off by
+  default) keeps a copy in your own records for the page, which nobody else can read
+  (not even the page's owner) and which follow your claude.ai sign-in to other
+  devices. People you share the page with need Contributor access to save there.
+
+Accounts with a password stay encrypted in the data file and in claude.ai with that
+password (and open with its secret question); accounts without one are saved as
+plain text, readable by anyone who has the file. Long games are stored compactly (a
+fully researched game is about 128 KB).
+
+**Game data updates**: **Check for game data updates** (at the top of the page)
+downloads the community sites' pages, rebuilds the numbers the same way the build
+does and lists what changed against the numbers the app uses: research, tank,
+heroes, outfits and equipment, with each change by item and level. It runs in the
+desktop app (a page in a browser can't read other sites); there you can then **Use
+the new numbers**, and later **Go back to the app's own numbers**. Developers can
+run the same check with `npm run check-updates`.
 
 Research trees start collapsed to one line each: art, progress, and where the tree
 stands (finished, how many research are ready, or what it needs). Tap a tree to
@@ -210,6 +244,48 @@ came from.
 
 No build step and no dependencies.
 
+## Desktop app (Windows)
+
+`LastZSimulator.exe` is the whole app in one program for 32-bit (x86) Windows,
+which also runs on 64-bit Windows 10 and 11. Nothing to install:
+
+1. Put `LastZSimulator.exe` in a folder of its own (not straight from a .zip, and
+   not a folder Windows protects, such as Program Files).
+2. Double-click it. A window opens with the app's address
+   (`http://127.0.0.1:47811/`) and your browser opens the app. Keep the window
+   open while you use it; close it to quit. Starting it again while it runs just
+   opens the app again.
+3. Everything you enter is saved to `LastZSimulator-data.json` in the same folder,
+   after every change. Each start also keeps the previous state in
+   `LastZSimulator-data.backup.json`. Copy the folder to keep or move your data;
+   the browser version can open the same file (**Open a data file…**).
+
+Windows may warn that the program is from an unknown publisher, because it isn't
+code-signed: choose **More info → Run anyway** if you trust where you got it. Work
+or school computers may block programs that IT hasn't approved; check with them
+first. The app only listens on this computer (127.0.0.1), only answers pages it
+served itself, and only downloads from the five community sites the update check
+reads. If the folder can't be written to, the data file goes to your user settings
+folder (`%APPDATA%\Last Z Simulator`) and the window says so. If the app is open
+in two tabs, the one opened last saves and the other says so.
+
+Game data from the update check is kept in `LastZSimulator-updates` next to the
+data file; delete that folder (or use the update check's button) to go back to the
+numbers the program came with. A newer version of the program ignores it.
+
+### Build it
+
+Needs [Go](https://go.dev/dl/) 1.22 or later and Node.js:
+
+```sh
+npm run build-exe       # tests and builds dist/LastZSimulator.exe
+node scripts/build-exe.mjs --host   # also builds dist/lastz-simulator for this computer
+```
+
+The script copies the app into `desktop/web/`, where the Go program embeds it,
+runs the Go tests and cross-compiles for `windows/386`. The program uses only Go's
+standard library.
+
 ## Run it
 
 ES modules don't load from `file://`, so serve the folder:
@@ -240,7 +316,14 @@ moving and editing pieces without losing or copying any), the equipment plan
 staying put), the explanations behind formations and the plan (faction scores,
 each hero's reason and rank, the bench, the order heroes are served per slot),
 formation suggestions with and without equipment counted, and that
-saved data is cleaned on load.
+saved data is cleaned on load. The vault tests check passwords and secret
+questions (wrong ones refused, the answer never stored, older saves still
+opening); the data file tests check saving, reading back, refusing other files and
+restoring; the update check tests check how changes are found and reported. The
+desktop app's tests (`cd desktop && go test`, run by `npm run build-exe`) check the
+data file (saving, the backup, an unreadable file kept aside), that only the last
+page opened saves, that other sites and addresses are refused, and the update
+check's downloads and game data.
 
 ## Where the data comes from
 
@@ -256,22 +339,23 @@ saved data is cleaned on load.
 | [wild-hoggs.com tank](https://wild-hoggs.com/tools/tank/) | The tank: upgrade EXP and blueprints per level, ratings and their discounts, Mia's skill, the license's average crit, the 49 modifications with their wrenches, power, hero and troop bonuses, the blueprint nodes, and the levels where the vehicle changes form; the exterior modules' bonuses, power and EXP per level; the tactical plugins' stats, costs, troop bonuses and resonance; and the game's art for each form, module and plugin (`assets/tank/`). The 70,700-wrench total matches [ztools.co.uk](https://ztools.co.uk/tools/tank-modifications/) and [lastz.gg](https://lastz.gg/calculators/tank-modifications) |
 
 Where the sources disagree, the one with level-by-level numbers wins, and the tree
-card says what the other one claims. Each tree card lists its sources and any
+card says what the other one claims. (Since the December 2026 data, ztools.co.uk's
+level-by-level badge costs add up to 0.4–1.4% more than gamides.com's totals for
+eight badge trees, and 18.6% more for Army Building; lastz.gg matches
+ztools.co.uk level by level for Unit Special Training. ztools.co.uk's numbers are
+used.) Each tree card lists its sources and any
 notes; each research's detail view names its source.
 
 The sources leave some numbers out. These are estimated and marked ≈ in the app:
 
 - **Costs** for levels a source skips (Shelter Building lists only level 1; HQ
-  Management lists a few levels; Army Building is missing 10 levels). In Last Z a
+  Management lists a few levels). In Last Z a
   research's cost grows level by level along the same curve for every research with
   the same number of levels (for 10 levels: ×1, 1.2, 1.4, 1.7, 2.0, 2.5, 3.1, 3.9,
   4.9, 6.0). The curves are learned from every fully published badge research and
   scaled from the levels that are published.
 - **HQ Management's links**: fandom lists its research but not how they connect.
   Rows follow the power each research gives, and each row needs the row before it.
-- **Power** for Field and Army Building, from each level's badge cost (fitted on the
-  1,655 badge levels whose power is published, about ±16%). Their bonus names come
-  from the same research in other badge trees; the amounts aren't published.
 - **Laboratory levels** for Assaulter and Rider Training research follow Shooter
   Training, which lastz.gg lays out the same way.
 - **Research timers** for every tree except Elite Troops and Rapid Growth (whose
@@ -292,7 +376,12 @@ npm run build-data      # parses them into src/research-data.js, src/tank-data.j
 
 The build parses the pages and the sites' JavaScript data as plain data (nothing
 from them is executed), merges them, fills the gaps above and checks every node
-before writing. `npm test` then checks the result.
+before writing. `npm test` then checks the result. The parsing lives in
+`src/sources/`, which the app's update check uses too.
+
+```sh
+npm run check-updates   # downloads the sources and lists what changed, without changing anything (--all lists every change)
+```
 
 ## How the simulation works
 
@@ -329,7 +418,11 @@ before writing. `npm test` then checks the result.
 | `assets/outfits/` | The game's hero outfit art, copied from wild-hoggs.com by the build |
 | `src/data.js` | Timer estimate and default settings |
 | `src/sim.js` | Engine: the `Lab` game state and the `simulate()` auto plan (no DOM) |
-| `src/vault.js` | Account password encryption (Web Crypto) |
+| `src/vault.js` | Account password and secret question encryption (Web Crypto) |
+| `src/datafile.js` | The data file: saving, reading and checking it, and a linked file in the browser |
+| `src/updates.js` | The update check's dialog |
+| `src/sources/` | Reading the sites' pages into game data (`research.js`, `tank.js`, `heroes.js`, `literals.js`), downloading them (`fetch.js`) and listing changes (`diff.js`); shared by the build scripts and the update check |
+| `desktop/` | The desktop app (Go): `main.go` starts it, `server.go` serves the app, saves and downloads, `store.go` keeps the data file, `shim.js` connects the page to it |
 | `src/tank-data.js` | The tank, generated from wild-hoggs.com (don't edit by hand) |
 | `src/tank.js` | Tank engine: blueprint costs with discounts, modification order, forms, exterior modules, tactical plugins, totals (no DOM) |
 | `src/tank-ui.js` | The Tank tab |
@@ -342,8 +435,12 @@ before writing. `npm test` then checks the result.
 | `scripts/build-research-data.mjs` | Builds `src/research-data.js` from them |
 | `scripts/build-tank-data.mjs` | Builds `src/tank-data.js` from them |
 | `scripts/build-hero-data.mjs` | Builds `src/hero-data.js` from them |
-| `scripts/source-literals.mjs` | Reads the sites' saved pages and scripts as plain data for the build scripts |
+| `scripts/source-literals.mjs` | Copies art for the build scripts, and re-exports the plain-data readers from `src/sources/literals.js` |
+| `scripts/check-updates.mjs` | Lists what changed on the sites since the app's data (`npm run check-updates`) |
+| `scripts/build-exe.mjs` | Builds the desktop app (`npm run build-exe`) |
 | `tests/sim.test.js` | Data and simulator tests (`node --test`) |
 | `tests/tank.test.js` | Tank data and engine tests |
 | `tests/heroes.test.js` | Hero data, stats, costs, equipment and formation tests |
-| `tests/vault.test.js` | Encryption tests |
+| `tests/vault.test.js` | Password and secret question tests |
+| `tests/datafile.test.js` | Data file tests |
+| `tests/diff.test.js` | Update check change-report tests |

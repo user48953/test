@@ -3,12 +3,14 @@ import {
   DAY, RESOURCES, Lab, buildCatalog, simulate, levelsAt, blocker, labLevelAt, progressMap,
   bonusTotals, researchBonus, treeProgress, treeRequirementText, meetsPct, researchDuration, formatDuration,
 } from "./sim.js";
-import { makeLock, openLock, seal, unseal, isSealed, isLock } from "./vault.js";
+import { makeLock, openLock, openRecovery, recoveryQuestion, seal, unseal, isSealed, isLock } from "./vault.js";
 import { $, el, fmt, compact, foldAll } from "./dom.js";
+import { snapshot, fileText, parseDataFile, describe as describeFile, restore, canLinkFile, loadLinkedHandle, saveLinkedHandle, writeHandle, FILE_NAME, DataFileError } from "./datafile.js";
 import { loadTank } from "./tank.js";
 import { renderTank } from "./tank-ui.js";
 import { loadRoster } from "./heroes.js";
 import { renderHeroes } from "./heroes-ui.js";
+import { wireUpdates } from "./updates.js";
 
 // v2: the trees were rebuilt from the four sources, so saves from the old
 // made-up trees no longer apply.
@@ -147,6 +149,50 @@ function writeStorage(key, value) {
   } catch {
     /* storage unavailable: state lasts for this visit only */
   }
+  scheduleFileSave();
+}
+
+// ---------- where data is saved ----------
+// The desktop app (desktop/main.go) keeps everything in a data file next to
+// its .exe and describes it in window.LASTZ_DESKTOP; this page only saves to
+// the browser's storage, which the desktop app copies to the file. In a
+// browser, data is saved here and, once the player picks one, to a data file
+// after every change (where the browser allows it). Saving to the claude.ai
+// account is the player's choice, off unless turned on.
+
+const DESKTOP = window.LASTZ_DESKTOP ?? null;
+const PREFS_KEY = "lastz-research-sim:storage:v1";
+const prefs = { cloud: false, ...(readStorage(PREFS_KEY) ?? {}) };
+const linked = { handle: null, ok: false, timer: null };
+
+function scheduleFileSave() {
+  if (!linked?.ok) return;
+  clearTimeout(linked.timer);
+  linked.timer = setTimeout(async () => {
+    try {
+      await writeHandle(linked.handle, fileText(snapshot()));
+    } catch {
+      linked.ok = false; // permission withdrawn or the file moved: say so
+      renderFileSection();
+      if (cloud.status === "local") setSaveStatus("local");
+    }
+  }, 800);
+}
+
+async function initLinkedFile() {
+  if (DESKTOP || !canLinkFile()) return;
+  const handle = await loadLinkedHandle();
+  if (!handle) return;
+  linked.handle = handle;
+  linked.ok = (await handle.queryPermission?.({ mode: "readwrite" }).catch(() => "denied")) === "granted";
+  if (linked.ok) scheduleFileSave();
+  if (cloud.status === "local") setSaveStatus("local");
+}
+
+function localSaveText() {
+  if (DESKTOP) return `Saved to ${DESKTOP.fileName}`;
+  if (linked.handle) return linked.ok ? `Saved in this browser and to ${linked.handle.name}` : `Saved in this browser · saving to ${linked.handle.name} is paused`;
+  return "Saved in this browser";
 }
 
 // ---------- game accounts ----------
@@ -272,7 +318,7 @@ function setSaveStatus(status) {
   const node = $("#save-status");
   if (!node) return;
   node.dataset.state = status;
-  node.textContent = SAVE_TEXT[status];
+  node.textContent = status === "local" ? localSaveText() : SAVE_TEXT[status];
 }
 
 // `json` is what decides whether anything changed: for encrypted data it is
@@ -390,7 +436,7 @@ function applyAccountData(data) {
 // Connect to the player's records, load what's there, and upload what this
 // browser has that the records don't.
 async function connectAccount() {
-  if (!window.claude?.use) return; // not inside the claude.ai viewer
+  if (!window.claude?.use || !prefs.cloud || DESKTOP) return; // not inside the claude.ai viewer, or not wanted
   setSaveStatus("loading");
   const [db, user] = await Promise.all([window.claude.use("db"), window.claude.use("user")]).catch(() => [null, null]);
   const uid = user ? await user.id().catch(() => null) : null;
@@ -538,9 +584,16 @@ function resaveAccount() {
 
 const MIN_PASSWORD = 6;
 
-async function setPassword(password) {
+// A new password for the open account. Its data key is kept where it can be
+// (so a secret question set earlier still opens it); `recovery` sets a new
+// question ({question, answer}) or, with `null`, drops the old one.
+async function setPassword(password, recovery) {
   const account = activeAccount();
-  const { key, lock } = await makeLock(password);
+  const keep = account.lock?.recovery;
+  const { key, lock } = await makeLock(password, {
+    key: keys.get(account.id),
+    recovery: recovery === undefined ? (keep ? { keep } : undefined) : recovery ?? undefined,
+  });
   keys.set(account.id, key);
   account.lock = lock;
   saveAccounts();
@@ -572,40 +625,74 @@ function lockNow() {
 }
 
 let unlockTarget = null;
+let recovering = false; // the unlock dialog is asking the secret question
 
 function promptUnlock(id) {
   if ($("#unlock").open && unlockTarget === id) return renderLockState(); // already asking
   unlockTarget = id;
   const account = accountById(id);
   $("#unlock-name").textContent = account.name;
-  $("#unlock-password").value = "";
+  for (const f of ["unlock-password", "unlock-answer", "unlock-new", "unlock-repeat"]) $(`#${f}`).value = "";
   $("#unlock-message").textContent = "";
+  showRecovery(false);
   if ($("#accounts").open) $("#accounts").close();
   if (!$("#unlock").open) $("#unlock").showModal();
   $("#unlock-password").focus();
   renderLockState();
 }
 
+// Switch the unlock dialog between the password and the secret question.
+function showRecovery(on) {
+  recovering = on;
+  const question = recoveryQuestion(accountById(unlockTarget)?.lock);
+  $("#unlock-normal").hidden = on;
+  $("#unlock-recover").hidden = !on;
+  $("#unlock-recover-fields").hidden = !question;
+  $("#unlock-recover-hint").textContent = question
+    ? "Answer your secret question to open this account's data, then choose a new password. Capital letters, accents and extra spaces don't matter."
+    : "No secret question was set for this account, so its data can only be opened with its password. If the password is lost, the only way on is to delete this account in Manage accounts (from another account) and start it again.";
+  $("#unlock-question").textContent = question ?? "";
+  $("#unlock-go").hidden = on && !question;
+  $("#unlock-go").textContent = on ? "Unlock and set password" : "Unlock";
+  $("#unlock-forgot").textContent = on ? "Use the password" : "Forgot password?";
+  $("#unlock-message").textContent = "";
+  (on ? (question ? $("#unlock-answer") : $("#unlock-forgot")) : $("#unlock-password")).focus();
+}
+
 async function submitUnlock() {
   const id = unlockTarget;
   const account = accountById(id);
   const button = $("#unlock-go");
+  const say = (text) => ($("#unlock-message").textContent = text);
   if (!account?.lock) return $("#unlock").close();
+  if (recovering && !recoveryQuestion(account.lock)) return; // nothing to answer
+  if (recovering) {
+    const pw = $("#unlock-new").value;
+    if (pw.length < MIN_PASSWORD) return say(`Choose a new password of at least ${MIN_PASSWORD} characters.`);
+    if (pw !== $("#unlock-repeat").value) return say("The two new passwords don't match.");
+  }
   button.disabled = true;
+  const label = button.textContent;
   button.textContent = "Checking…";
-  const key = await openLock(account.lock, $("#unlock-password").value);
+  const key = recovering ? await openRecovery(account.lock, $("#unlock-answer").value) : await openLock(account.lock, $("#unlock-password").value);
+  if (key && recovering) {
+    // Same data key, new password; the question stays as it was.
+    const next = await makeLock($("#unlock-new").value, { key, recovery: { keep: account.lock.recovery } });
+    account.lock = next.lock;
+    saveAccounts();
+  }
   button.disabled = false;
-  button.textContent = "Unlock";
+  button.textContent = label;
   if (!key) {
-    $("#unlock-message").textContent = "That password isn't right. Try again.";
-    $("#unlock-password").select();
+    say(recovering ? "That answer isn't right. Try again." : "That password isn't right. Try again.");
+    (recovering ? $("#unlock-answer") : $("#unlock-password")).select();
     return;
   }
   keys.set(id, key);
   $("#unlock").close();
   if (id === accounts.active) {
     applyAccountData(await readAccountData(id));
-    planMessage = lastMessage = `Unlocked ${account.name}.`;
+    planMessage = lastMessage = recovering ? `Unlocked ${account.name} with its secret question; its new password is set.` : `Unlocked ${account.name}.`;
     renderPlay();
   } else {
     await switchAccount(id);
@@ -2082,6 +2169,7 @@ function setAccountsBusy(busy) {
 }
 
 function renderAccountsDialog(message) {
+  renderFileSection();
   $("#acct-list").replaceChildren(...accounts.list.map((a) => {
     const current = a.id === accounts.active;
     const name = el("input", { type: "text", id: `acct-name-${a.id}`, value: a.name, maxlength: 40, "aria-label": `Name of ${a.name}` });
@@ -2121,51 +2209,227 @@ function renderPasswordSection(message) {
     $("#pw-fields").replaceChildren();
     $("#pw-actions").replaceChildren();
   } else if (!account.lock) {
-    $("#pw-hint").textContent = `A password encrypts this account's settings, plan and game before they're saved, so nobody can open them without it, including anyone else using this browser or your claude.ai sign-in. Account names stay visible. If you forget the password, this account's data can't be recovered.`;
+    $("#pw-hint").textContent = `A password encrypts this account's settings, plan, game, tank and heroes before they're saved, so nobody can open them without it: not in this browser, not in a saved data file, not in your claude.ai account. Account names stay visible. Add a secret question in case you forget the password; without one, a forgotten password can't be recovered.`;
     $("#pw-fields").replaceChildren(
       field("pw-new", `New password (at least ${MIN_PASSWORD} characters)`, "new-password"),
-      field("pw-repeat", "Repeat it", "new-password"));
+      field("pw-repeat", "Repeat it", "new-password"),
+      ...questionFields("Secret question (optional, recommended)"));
     $("#pw-actions").replaceChildren(el("button", { type: "submit", class: "btn primary", value: "set" }, "Set password"));
   } else {
-    $("#pw-hint").textContent = "This account has a password and is unlocked until you reload or lock it. Enter the current password to change or remove it. If you forget it, this account's data can't be recovered.";
+    const question = recoveryQuestion(account.lock);
+    $("#pw-hint").textContent = `This account has a password and is unlocked until you reload or lock it. Enter the current password to change or remove it, or to set its secret question. ${question
+      ? `Its secret question is "${question}": answering it opens the data if the password is forgotten.`
+      : "It has no secret question yet, so a forgotten password can't be recovered."}`;
     $("#pw-fields").replaceChildren(
       field("pw-current", "Current password", "current-password"),
       field("pw-new", "New password", "new-password"),
-      field("pw-repeat", "Repeat new password", "new-password"));
+      field("pw-repeat", "Repeat new password", "new-password"),
+      ...questionFields(question ? "Change the secret question" : "Add a secret question"));
     $("#pw-actions").replaceChildren(
       el("button", { type: "submit", class: "btn primary", value: "change" }, "Change password"),
+      el("button", { type: "submit", class: "btn", value: "question" }, question ? "Change question" : "Set question"),
+      question ? el("button", { type: "submit", class: "btn", value: "unquestion" }, "Remove question") : null,
       el("button", { type: "submit", class: "btn", value: "remove" }, "Remove password"),
       el("button", { type: "button", class: "btn ghost", onclick: () => lockNow() }, icon("lock"), "Lock now"));
   }
   if (message !== undefined) $("#pw-message").textContent = message;
 }
 
+// A question and its answer, for a password's backup.
+function questionFields(title) {
+  return [
+    el("h4", { class: "pw-sub pw-wide" }, title),
+    el("div", { class: "pw-field pw-wide" },
+      el("label", { for: "pw-question" }, "Question (shown when the password is forgotten)"),
+      el("input", { type: "text", id: "pw-question", maxlength: 200, autocomplete: "off", placeholder: "e.g. The street I grew up on" })),
+    el("div", { class: "pw-field pw-wide" },
+      el("label", { for: "pw-answer" }, "Answer (not stored; capitals, accents and extra spaces don't matter)"),
+      el("input", { type: "text", id: "pw-answer", autocomplete: "off", spellcheck: "false" })),
+  ];
+}
+
 async function submitPassword(action) {
   const value = (id) => $(`#${id}`)?.value ?? "";
   const say = (text) => ($("#pw-message").textContent = text);
   const wantsNew = action === "set" || action === "change";
+  const question = value("pw-question").trim();
+  const answer = value("pw-answer").trim();
   if (wantsNew && value("pw-new").length < MIN_PASSWORD) return say(`Use at least ${MIN_PASSWORD} characters.`);
   if (wantsNew && value("pw-new") !== value("pw-repeat")) return say("The two new passwords don't match.");
+  if ((action === "set" || action === "question") && (question || answer || action === "question") && !(question && answer)) {
+    return say("Enter both a secret question and its answer.");
+  }
+  if (answer && answer.length < 2) return say("Use an answer of at least 2 characters.");
+  if (answer && value("pw-new") && answer.toLowerCase() === value("pw-new").toLowerCase()) return say("The answer shouldn't be the password.");
   for (const b of $("#pw-actions").querySelectorAll("button")) b.disabled = true;
   say("Working…");
   try {
     if (action !== "set" && !(await checkPassword(value("pw-current")))) return say("The current password isn't right.");
     const name = activeAccount().name;
+    const recovery = question && answer ? { question, answer } : undefined;
     if (action === "remove") {
       removePassword();
       renderAccountsDialog();
       renderPasswordSection(`Removed the password from ${name}. Its data is saved unencrypted again.`);
+    } else if (action === "question" || action === "unquestion") {
+      await setPassword(value("pw-current"), action === "question" ? recovery : null);
+      renderAccountsDialog();
+      renderPasswordSection(action === "question"
+        ? `Set the secret question for ${name}. Its answer now opens the data if the password is forgotten.`
+        : `Removed the secret question from ${name}. Only the password opens its data now.`);
     } else {
-      await setPassword(value("pw-new"));
+      await setPassword(value("pw-new"), recovery);
       renderAccountsDialog();
       renderPasswordSection(action === "set"
-        ? `${name} now has a password. Its data is encrypted wherever it's saved.`
-        : `Changed the password for ${name}.`);
+        ? `${name} now has a password${recovery ? " and a secret question" : ""}. Its data is encrypted wherever it's saved.`
+        : `Changed the password for ${name}${recovery ? " and its secret question" : ""}.`);
     }
     renderAccounts({ dialog: false });
   } finally {
     for (const b of $("#pw-actions").querySelectorAll("button")) b.disabled = false;
   }
+}
+
+// ---------- your data: files ----------
+
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+function renderFileSection() {
+  const viewer = Boolean(window.claude?.use) && !DESKTOP;
+  const crypt = " Accounts with a password stay encrypted in the file with that password (and open with its secret question); accounts without one are saved as plain text.";
+  $("#file-where").textContent = (DESKTOP
+    ? `The desktop app saves everything automatically to ${DESKTOP.path}. Keep that file with the app, or save a copy as a backup.`
+    : linked.handle
+      ? `Saved in this browser${linked.ok ? ` and to the file ${linked.handle.name} after every change` : `. Saving to the file ${linked.handle.name} is paused until you allow it again`}.`
+      : `Saved in this browser${prefs.cloud && cloud.db ? " and to your claude.ai account" : ""}. Save to a file to keep your data outside the browser${canLinkFile() ? ": every change is then saved to that file too" : ""}. Open the file here or in the desktop app to carry on where you left off.`) + crypt;
+  $("#file-save").textContent = DESKTOP ? "Save a copy…" : linked.handle ? "Save to another file…" : "Save to a file…";
+  $("#file-resume").hidden = !(linked.handle && !linked.ok);
+  $("#file-unlink").hidden = !linked.handle;
+  $("#file-cloud-row").hidden = !viewer;
+  $("#file-cloud").checked = prefs.cloud;
+}
+
+const fileSay = (text) => ($("#file-message").textContent = text);
+const FILE_TYPES = [{ description: "Last Z Simulator data", accept: { "application/json": [".json"] } }];
+
+function downloadFile(text) {
+  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  const a = el("a", { href: url, download: FILE_NAME });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  fileSay(`Downloaded ${FILE_NAME} with everything saved as of now. Save again after changes; open it with "Open a data file".${window.claude?.use && !DESKTOP ? " If no file appeared, this viewer doesn't allow downloads: use the desktop app, which saves to a file by itself." : ""}`);
+}
+
+async function saveToFile() {
+  const text = fileText(snapshot());
+  if (DESKTOP || !canLinkFile()) return downloadFile(text);
+  let handle;
+  try {
+    handle = await window.showSaveFilePicker({ suggestedName: FILE_NAME, types: FILE_TYPES });
+  } catch (e) {
+    if (e?.name === "AbortError") return;
+    return downloadFile(text);
+  }
+  try {
+    await writeHandle(handle, text);
+  } catch {
+    return fileSay(`Couldn't write ${handle.name}. Pick another place, or try again.`);
+  }
+  Object.assign(linked, { handle, ok: true });
+  await saveLinkedHandle(handle).catch(() => {});
+  fileSay(`Saved to ${handle.name}. From now on every change is saved there too.`);
+  renderFileSection();
+  if (cloud.status === "local") setSaveStatus("local");
+}
+
+let pendingFile = null; // a checked data file waiting for "Replace"
+
+async function openDataFile() {
+  if (!DESKTOP && canLinkFile() && window.showOpenFilePicker) {
+    let handle;
+    try {
+      [handle] = await window.showOpenFilePicker({ types: FILE_TYPES });
+    } catch (e) {
+      if (e?.name !== "AbortError") $("#file-input").click();
+      return;
+    }
+    return checkDataFile(await (await handle.getFile()).text(), handle);
+  }
+  $("#file-input").click();
+}
+
+function checkDataFile(text, handle = null) {
+  let snap;
+  try {
+    snap = parseDataFile(text);
+  } catch (e) {
+    return fileSay(e instanceof DataFileError ? e.message : "Couldn't read that file.");
+  }
+  const d = describeFile(snap);
+  pendingFile = { snap, handle };
+  $("#file-confirm-text").textContent = `The file holds ${plural(d.accounts, "account")}${d.names.length ? ` (${d.names.join(", ")})` : ""}${d.locked ? `, ${d.locked} with a password` : ""}${d.savedAt ? `, saved ${d.savedAt.toLocaleString()}` : ""}. Opening it replaces every account and everything saved ${DESKTOP ? "in the desktop app and its data file" : "in this browser"} with the file's.${handle ? ` Changes are then saved to ${handle.name}.` : ""}`;
+  $("#file-confirm").hidden = false;
+  fileSay("");
+  $("#file-replace").focus();
+}
+
+async function replaceWithFile() {
+  if (!pendingFile) return;
+  const { snap, handle } = pendingFile;
+  pendingFile = null;
+  clearTimeout(cloud.timer);
+  cloud.queued.clear(); // nothing from before the file goes anywhere
+  restore(snap);
+  if (handle) await saveLinkedHandle(handle).catch(() => {});
+  await DESKTOP?.flush?.();
+  location.reload();
+}
+
+function wireFiles() {
+  $("#file-save").addEventListener("click", saveToFile);
+  $("#file-open").addEventListener("click", openDataFile);
+  $("#file-input").addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (file) checkDataFile(await file.text());
+  });
+  $("#file-replace").addEventListener("click", replaceWithFile);
+  $("#file-cancel").addEventListener("click", () => {
+    pendingFile = null;
+    $("#file-confirm").hidden = true;
+    fileSay("Nothing was changed.");
+  });
+  $("#file-resume").addEventListener("click", async () => {
+    linked.ok = (await linked.handle?.requestPermission?.({ mode: "readwrite" }).catch(() => "denied")) === "granted";
+    if (linked.ok) scheduleFileSave();
+    fileSay(linked.ok ? `Saving to ${linked.handle.name} again.` : "The browser didn't allow it. Save to a file to pick one again.");
+    renderFileSection();
+    if (cloud.status === "local") setSaveStatus("local");
+  });
+  $("#file-unlink").addEventListener("click", async () => {
+    const name = linked.handle?.name;
+    Object.assign(linked, { handle: null, ok: false });
+    clearTimeout(linked.timer);
+    await saveLinkedHandle(null).catch(() => {});
+    fileSay(`Stopped saving to ${name}. The file keeps what it had.`);
+    renderFileSection();
+    if (cloud.status === "local") setSaveStatus("local");
+  });
+  $("#file-cloud").addEventListener("change", (e) => {
+    prefs.cloud = e.target.checked;
+    writeStorage(PREFS_KEY, prefs);
+    if (prefs.cloud) connectAccount().then(renderFileSection);
+    else {
+      clearTimeout(cloud.timer);
+      cloud.queued.clear();
+      cloud.db = null;
+      setSaveStatus(canSave(accounts.active) ? "local" : "locked");
+    }
+    fileSay(prefs.cloud ? "Saving to your claude.ai account too." : "No longer saving to your claude.ai account. What's already there stays until you delete it.");
+    renderFileSection();
+  });
 }
 
 let deleteTimer = null;
@@ -2204,6 +2468,7 @@ function wireAccounts() {
     e.preventDefault();
     submitUnlock();
   });
+  $("#unlock-forgot").addEventListener("click", () => showRecovery(!recovering));
   $("#unlock-other").addEventListener("click", () => {
     $("#unlock").close();
     deleteArmed = null;
@@ -2270,6 +2535,9 @@ cloud.boot.active = accounts.active;
 setSaveStatus("local");
 renderAccounts();
 wireAccounts();
+wireFiles();
+wireUpdates();
+initLinkedFile();
 if (isLocked(accounts.active)) promptUnlock(accounts.active);
 wirePlan();
 run();

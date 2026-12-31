@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Last Z Research Simulator</title>
+<title>Last Z Simulator</title>
 <meta name="claude:search" content="A companion planner for the game Last Z: Survival Shooter. Simulate how the Laboratory research trees progress, plan the tank's blueprints, wrenches and forms, and plan heroes' levels, stars, skills, equipment and formations. An olive, clipboard-style dashboard with tabs, steppers, charts and tree maps; also known as a research calculator or game companion tool.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -182,11 +182,16 @@ button, input, select { font: inherit; color: inherit; }
 .acct-lock { display: inline-flex; color: var(--muted); }
 .pw { display: grid; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
 .pw h3 { font-family: var(--font-display); font-size: var(--step-1); text-transform: uppercase; letter-spacing: 0.03em; }
+.file-confirm { border: 1px solid var(--accent); border-radius: 4px; padding: 10px 12px; display: grid; gap: 8px; }
+.file-confirm p { margin: 0; }
 .pw-form { display: grid; gap: 10px; }
-.pw-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 8px; }
-.pw-field { display: grid; gap: 4px; min-width: 0; }
+.pw-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 8px; }
+.pw-field { display: grid; gap: 4px; min-width: 0; align-content: end; }
 .pw-field label { font-size: var(--step--1); font-weight: 600; }
 .pw-field input { width: 100%; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 3px; padding: 6px 8px; }
+.pw-wide { grid-column: 1 / -1; }
+.pw-sub { margin: 14px 0 6px; font-size: var(--step--1); }
+.unlock-recover .hint { margin-bottom: 8px; }
 #unlock { width: min(440px, calc(100vw - 24px)); }
 @media (max-width: 480px) { .acct-item { grid-template-columns: minmax(0, 1fr) auto; } .acct-item .acct-name { grid-column: 1 / -1; } }
 .save-status { display: inline-flex; align-items: center; gap: 7px; margin: 0; max-width: 42ch; font-family: var(--font-data); font-size: 0.75rem; color: var(--muted); }
@@ -428,6 +433,13 @@ abbr.est { text-decoration: none; cursor: help; color: var(--muted); margin-righ
 .field select, .field-row select { height: 32px; max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 0 6px; }
 .check { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; align-items: center; font-weight: 600; font-size: var(--step--1); }
 .check small { grid-column: 2; font-weight: 400; }
+.upd-report { display: grid; gap: 8px; margin-top: 4px; }
+.upd-area { margin: 0; font-size: var(--step--1); }
+.upd-area summary { cursor: pointer; }
+.upd-area ul { margin: 6px 0; padding-left: 18px; max-height: 320px; overflow: auto; }
+.upd-area li { margin: 2px 0; overflow-wrap: anywhere; }
+#updates-progress { width: 100%; height: 8px; accent-color: var(--accent); }
+
 .form-gear { margin: 0 0 14px; max-width: 78ch; }
 .tank-sum { margin: 0; font-size: var(--step--1); }
 .tank-result { display: grid; gap: 4px; }
@@ -910,8 +922,8 @@ footer p { max-width: 75ch; margin: 0; }
 <header class="top">
   <div class="wrap top-inner">
     <div>
-      <div class="eyebrow">Laboratory planner</div>
-      <h1>Last Z <span>Research</span> Simulator</h1>
+      <div class="eyebrow">Research · Tank · Heroes</div>
+      <h1>Last <span>Z</span> Simulator</h1>
       <p class="lede">Plan or simulate how your Laboratory works through every research tree, with the research, costs and bonuses published by Last Z community sites. Change your income, speedups and research order and see how many days each tree takes. Plan your tank's blueprints, wrenches, forms, exterior modules and tactical plugins, and your heroes' stats, equipment, outfits and formations, with a plan for which hero should wear which piece.</p>
     </div>
     <div class="top-side">
@@ -925,15 +937,16 @@ footer p { max-width: 75ch; margin: 0; }
         </div>
       </div>
       <p class="save-status" id="save-status" role="status" aria-live="polite" data-state="local">Saved in this browser</p>
+      <button type="button" class="btn small ghost" id="updates-open">Check for game data updates</button>
     </div>
   </div>
 </header>
 
 <main class="wrap layout">
-  <section class="report" aria-label="Research simulator">
+  <section class="report" aria-label="Last Z Simulator">
     <div class="tabs" role="tablist" aria-label="Mode">
       <button type="button" role="tab" id="tab-play" aria-controls="view-play" aria-selected="true">
-        <b>Start from zero</b><small>Choose every upgrade yourself</small>
+        <b>Research Lab</b><small>Choose every upgrade yourself</small>
       </button>
       <button type="button" role="tab" id="tab-auto" aria-controls="view-auto" aria-selected="false" tabindex="-1">
         <b>Auto plan</b><small>Let the simulator choose for you</small>
@@ -1133,6 +1146,30 @@ footer p { max-width: 75ch; margin: 0; }
       </form>
       <p class="message" id="pw-message" role="status" aria-live="polite"></p>
     </section>
+    <section class="pw" aria-labelledby="file-title">
+      <h3 id="file-title">Your data</h3>
+      <p class="hint" id="file-where"></p>
+      <div class="acct-row">
+        <button type="button" class="btn primary" id="file-save">Save to a file…</button>
+        <button type="button" class="btn" id="file-open">Open a data file…</button>
+        <button type="button" class="btn" id="file-resume" hidden>Keep saving to the file</button>
+        <button type="button" class="btn ghost" id="file-unlink" hidden>Stop saving to the file</button>
+        <input type="file" id="file-input" accept=".json,application/json" hidden>
+      </div>
+      <label class="check" for="file-cloud" id="file-cloud-row" hidden>
+        <input type="checkbox" id="file-cloud">
+        <span>Also save to my claude.ai account</span>
+        <small class="muted">Keeps a copy that follows your claude.ai sign-in to other devices. While on, that copy replaces this browser's when the page opens.</small>
+      </label>
+      <div class="file-confirm" id="file-confirm" hidden>
+        <p id="file-confirm-text"></p>
+        <div class="acct-row">
+          <button type="button" class="btn primary" id="file-replace">Replace with the file's data</button>
+          <button type="button" class="btn ghost" id="file-cancel">Cancel</button>
+        </div>
+      </div>
+      <p class="message" id="file-message" role="status" aria-live="polite"></p>
+    </section>
   </div>
 </dialog>
 
@@ -1142,17 +1179,58 @@ footer p { max-width: 75ch; margin: 0; }
       <div class="eyebrow">Locked account</div>
       <h2 id="unlock-title">Unlock <span id="unlock-name"></span></h2>
     </div>
-    <p class="hint">This account has a password. Its settings, plan and game stay encrypted until you enter it.</p>
-    <div class="pw-field">
-      <label for="unlock-password">Password</label>
-      <input type="password" id="unlock-password" autocomplete="current-password">
+    <div id="unlock-normal">
+      <p class="hint">This account has a password. Its settings, plan and game stay encrypted until you enter it.</p>
+      <div class="pw-field">
+        <label for="unlock-password">Password</label>
+        <input type="password" id="unlock-password" autocomplete="current-password">
+      </div>
+    </div>
+    <div id="unlock-recover" class="unlock-recover" hidden>
+      <p class="hint" id="unlock-recover-hint"></p>
+      <div class="pw-fields" id="unlock-recover-fields">
+        <div class="pw-field pw-wide">
+          <label for="unlock-answer" id="unlock-question"></label>
+          <input type="text" id="unlock-answer" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="pw-field">
+          <label for="unlock-new">New password (at least 6 characters)</label>
+          <input type="password" id="unlock-new" autocomplete="new-password">
+        </div>
+        <div class="pw-field">
+          <label for="unlock-repeat">Repeat it</label>
+          <input type="password" id="unlock-repeat" autocomplete="new-password">
+        </div>
+      </div>
     </div>
     <p class="message" id="unlock-message" role="status" aria-live="polite"></p>
     <div class="acct-row">
       <button type="submit" class="btn primary" id="unlock-go">Unlock</button>
+      <button type="button" class="btn ghost" id="unlock-forgot">Forgot password?</button>
       <button type="button" class="btn ghost" id="unlock-other">Open another account</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="updates" aria-labelledby="updates-title">
+  <div class="acct-body">
+    <div class="d-head">
+      <div>
+        <div class="eyebrow">Game data</div>
+        <h2 id="updates-title">Check for updates</h2>
+      </div>
+      <button type="button" class="icon-btn" id="updates-close" aria-label="Close"><span class="ico"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span></button>
+    </div>
+    <p class="hint" id="updates-intro"></p>
+    <div class="acct-row">
+      <button type="button" class="btn primary" id="updates-check">Check now</button>
+      <button type="button" class="btn primary" id="updates-apply" hidden>Use the new numbers</button>
+      <button type="button" class="btn ghost" id="updates-undo" hidden>Go back to the app's own numbers</button>
+    </div>
+    <progress id="updates-progress" max="1" value="0" hidden></progress>
+    <p class="message" id="updates-message" role="status" aria-live="polite"></p>
+    <div class="upd-report" id="updates-report"></div>
+  </div>
 </dialog>
 
 <dialog id="detail" aria-labelledby="detail-title">
@@ -1161,7 +1239,7 @@ footer p { max-width: 75ch; margin: 0; }
 
 <footer>
   <div class="wrap">
-    <p>Research trees, costs, bonuses and power come from <a href="https://lastz.fandom.com/wiki/Technologies">lastz.fandom.com</a>, <a href="https://ztools.co.uk/tools/research/">ztools.co.uk</a>, <a href="https://gamides.com/research/">gamides.com</a> and <a href="https://lastz.gg/basics/technologies">lastz.gg</a>. Costs marked ≈ aren't published by them and are estimated from the ones that are. Tree artwork is the game's Laboratory card art, as served by ztools.co.uk. No source publishes research timers, so those are estimates too: adjust the settings to match your account. Not affiliated with the makers of Last Z or with those sites.</p>
+    <p>Research trees, costs, bonuses and power come from <a href="https://lastz.fandom.com/wiki/Technologies">lastz.fandom.com</a>, <a href="https://ztools.co.uk/tools/research/">ztools.co.uk</a>, <a href="https://gamides.com/research/">gamides.com</a>, <a href="https://lastz.gg/basics/technologies">lastz.gg</a> and <a href="https://wild-hoggs.com/tools/research/">wild-hoggs.com</a>; tank, hero, outfit and equipment numbers come from <a href="https://wild-hoggs.com/">wild-hoggs.com</a>. Costs marked ≈ aren't published by them and are estimated from the ones that are. Tree artwork is the game's Laboratory card art, as served by ztools.co.uk. No source publishes research timers, so those are estimates too: adjust the settings to match your account. Not affiliated with the makers of Last Z or with those sites.</p>
   </div>
 </footer>
 
